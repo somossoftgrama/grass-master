@@ -1,6 +1,8 @@
 //! Grass Master: a classic mastering chain as a CLAP plugin.
 //! Trim and HPF, 4 band EQ, glue compressor with parallel mix, tape saturation,
 //! stereo width with mono bass, and a look ahead limiter with a multi reading meter.
+mod editor;
+
 use grama_dsp::eq::EqSettings;
 use grama_dsp::glue::GlueSettings;
 use grama_dsp::input::InputSettings;
@@ -47,7 +49,10 @@ fn q_param(name: &str, default: f32) -> FloatParam {
 }
 
 #[derive(Params)]
-pub struct GramaParams {
+pub struct GrassParams {
+    #[persist = "editor-state"]
+    pub editor_state: Arc<nih_plug_egui::EguiState>,
+
     // input
     #[id = "trim"]
     pub trim: FloatParam,
@@ -126,9 +131,10 @@ pub struct GramaParams {
     pub l_rel: FloatParam,
 }
 
-impl Default for GramaParams {
+impl Default for GrassParams {
     fn default() -> Self {
         Self {
+            editor_state: editor::default_state(),
             trim: db_param("Input Trim", 0.0, -12.0, 12.0),
             hpf_on: BoolParam::new("Bass Cut", false),
             hpf_hz: hz_param("Bass Cut Freq", 30.0, 10.0, 150.0),
@@ -180,20 +186,29 @@ impl Default for GramaParams {
     }
 }
 
-pub struct GramaMaster {
-    params: Arc<GramaParams>,
+pub struct GrassMaster {
+    params: Arc<GrassParams>,
     chain: Chain,
     meters: Arc<SharedMeters>,
+    /// Local screenshots only: feed a test signal (env GRASS_TEST_TONE=1). Never compiled into the CLAP.
+    #[cfg(feature = "standalone")]
+    demo_pos: Option<u64>,
 }
 
-impl Default for GramaMaster {
+impl Default for GrassMaster {
     fn default() -> Self {
         let meters = SharedMeters::new();
-        Self { params: Arc::new(GramaParams::default()), chain: Chain::new(48000.0, meters.clone()), meters }
+        Self {
+            params: Arc::new(GrassParams::default()),
+            chain: Chain::new(48000.0, meters.clone()),
+            meters,
+            #[cfg(feature = "standalone")]
+            demo_pos: std::env::var("GRASS_TEST_TONE").ok().map(|_| 0),
+        }
     }
 }
 
-impl GramaMaster {
+impl GrassMaster {
     /// Read the (smoothed) parameters for the next `steps` samples.
     fn settings(&self, steps: u32) -> ChainSettings {
         let p = &self.params;
@@ -242,7 +257,7 @@ impl GramaMaster {
     }
 }
 
-impl Plugin for GramaMaster {
+impl Plugin for GrassMaster {
     const NAME: &'static str = "Grass Master";
     const VENDOR: &'static str = "Softgrama";
     const URL: &'static str = "https://softgrama.com";
@@ -262,6 +277,10 @@ impl Plugin for GramaMaster {
 
     fn params(&self) -> Arc<dyn Params> {
         self.params.clone()
+    }
+
+    fn editor(&mut self, _async_executor: AsyncExecutor<Self>) -> Option<Box<dyn Editor>> {
+        editor::create(self.params.clone(), self.meters.clone())
     }
 
     fn initialize(
@@ -292,6 +311,18 @@ impl Plugin for GramaMaster {
         }
         let (a, b) = ch.split_at_mut(1);
         let (l, r) = (&mut a[0], &mut b[0]);
+        #[cfg(feature = "standalone")]
+        if let Some(pos) = self.demo_pos.as_mut() {
+            for k in 0..n {
+                let t = (*pos + k as u64) as f32 / 48000.0;
+                let env = 0.55 + 0.45 * (2.0 * std::f32::consts::PI * 0.8 * t).sin();
+                let tau = 2.0 * std::f32::consts::PI;
+                let x = (0.5 * (tau * 110.0 * t).sin() + 0.3 * (tau * 440.0 * t).sin() + 0.15 * (tau * 2100.0 * t).sin()) * env * 0.9;
+                l[k] = x;
+                r[k] = 0.5 * x + 0.5 * (0.5 * (tau * 110.0 * t).sin() + 0.3 * (tau * 523.0 * t).sin() + 0.15 * (tau * 1700.0 * t).sin()) * env * 0.9;
+            }
+            *pos += n as u64;
+        }
         let mut i = 0;
         while i < n {
             let end = (i + BLOCK).min(n);
@@ -308,7 +339,7 @@ impl Plugin for GramaMaster {
     }
 }
 
-impl ClapPlugin for GramaMaster {
+impl ClapPlugin for GrassMaster {
     const CLAP_ID: &'static str = "com.softgrama.grass-master";
     const CLAP_DESCRIPTION: Option<&'static str> =
         Some("Classic mastering chain: EQ, glue compressor, tape, stereo, limiter and meters");
@@ -324,4 +355,4 @@ impl ClapPlugin for GramaMaster {
     ];
 }
 
-nih_export_clap!(GramaMaster);
+nih_export_clap!(GrassMaster);

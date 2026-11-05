@@ -43,7 +43,11 @@ jobs:
 
       - name: Linux build dependencies
         if: runner.os == 'Linux'
-        run: sudo apt-get update && sudo apt-get install -y libx11-dev libxcb1-dev
+        run: >
+          sudo apt-get update && sudo apt-get install -y
+          libx11-dev libx11-xcb-dev libxcb1-dev libxcb-icccm4-dev libxcb-dri2-0-dev
+          libxcb-shape0-dev libxcb-xfixes0-dev libxcursor-dev libxkbcommon-dev
+          libxkbcommon-x11-dev libgl-dev
 
       - name: DSP tests
         run: cargo test -p grama-dsp --release

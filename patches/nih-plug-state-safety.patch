@@ -24,3 +24,25 @@
  
          let mut read_buffer: Vec<u8> = Vec::with_capacity(length as usize);
          if !read_stream(&*stream, read_buffer.spare_capacity_mut()) {
+--- a/nih_plug_egui/Cargo.toml
++++ b/nih_plug_egui/Cargo.toml
+@@ -13,6 +13,8 @@
+ # depending on the platform
+ opengl = ["egui-baseview/opengl"]
+ default_fonts = ["egui-baseview/default_fonts"]
++# GRASS PATCH: local screenshots on Xvfb, which has no sRGB capable GLX configs. Never used in releases.
++screenshot_no_srgb = []
+ rayon = ["egui-baseview/rayon"]
+ 
+ [dependencies]
+--- a/nih_plug_egui/src/editor.rs
++++ b/nih_plug_egui/src/editor.rs
+@@ -95,7 +95,7 @@
+                     depth_bits: 24,
+                     stencil_bits: 8,
+                     samples: None,
+-                    srgb: true,
++                    srgb: !cfg!(feature = "screenshot_no_srgb"),
+                     double_buffer: true,
+                     vsync: true,
+                     ..Default::default()

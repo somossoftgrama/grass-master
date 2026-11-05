@@ -18,6 +18,7 @@ CI does everything: see `.github/workflows/build.yml`. Locally:
     mkdir -p vendor && git clone https://github.com/robbert-vdh/nih-plug.git vendor/nih-plug
     git -C vendor/nih-plug checkout $(cat patches/NIH_PLUG_REV) && rm -rf vendor/nih-plug/.git
     patch -p1 -d vendor/nih-plug < patches/nih-plug-state-safety.patch
+    # Linux needs X11 and GL dev packages for the editor (see the workflow)
     cargo build -p grass-master --release
 
 The patch makes nih-plug refuse absurd state sizes (a corrupt state could abort the host) and
@@ -30,8 +31,9 @@ Copy `grass-master.clap` to `%COMMONPROGRAMFILES%\CLAP` (all users) or
 
 ## Status
 
-Beta. No custom GUI yet: controls appear in the host's generic parameter UI and the meters are not
-visible until the editor is built.
+Beta. The editor (egui, 960x540) is a working skeleton: sliders for every control and live meters.
+A knob based layout comes next. The standalone build (`--features standalone`) is for local
+screenshots only and is never part of the release.
 
 ## License
 

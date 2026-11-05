@@ -8,6 +8,16 @@ description = "Grass Master: classic mastering chain CLAP plugin"
 [lib]
 crate-type = ["cdylib", "lib"]
 
+[features]
+# Only for local screenshots and tests of the editor. The shipped CLAP never enables it.
+standalone = ["nih_plug/standalone", "nih_plug_egui/screenshot_no_srgb"]
+
+[[bin]]
+name = "grass-master-standalone"
+path = "src/main.rs"
+required-features = ["standalone"]
+
 [dependencies]
 grama-dsp = { path = "../dsp" }
 nih_plug = { path = "../vendor/nih-plug", default-features = false }
+nih_plug_egui = { path = "../vendor/nih-plug/nih_plug_egui" }
