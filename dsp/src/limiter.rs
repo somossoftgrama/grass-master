@@ -1,4 +1,5 @@
 use crate::{db_to_lin, lin_to_db};
+use std::f64::consts::PI;
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct LimiterSettings {
@@ -16,8 +17,70 @@ impl Default for LimiterSettings {
 
 pub const LOOKAHEAD_MS: f64 = 2.0;
 
+/// The true peak detector oversamples 8x with a 32 tap windowed sinc.
+const TP_OS: usize = 8;
+const TP_TAPS: usize = 32;
+/// Samples the detector needs after the sample it judges. Added to the latency.
+pub const TP_DELAY: usize = TP_TAPS / 2;
+/// The detector aims this far under the ceiling (dB).
+const TP_MARGIN_DB: f64 = 0.05;
+
+/// Estimates the true peak (the highest point of the reconstructed waveform) of the stereo pair
+/// that entered the detector `TP_DELAY` samples ago. Phase 0 is the sample itself, so the sample
+/// peak is always covered. It is an estimate: content right up to Nyquist can hide peaks that no
+/// finite filter sees, but anything band limited (all real masters) is read within a few hundredths
+/// of a dB.
+struct TruePeak {
+    w: [[f64; TP_TAPS]; TP_OS - 1],
+    h: [[f64; TP_TAPS]; 2],
+    pos: usize,
+}
+
+impl TruePeak {
+    fn new() -> Self {
+        let half = (TP_TAPS / 2) as f64;
+        let mut w = [[0.0; TP_TAPS]; TP_OS - 1];
+        for (p, row) in w.iter_mut().enumerate() {
+            let frac = (p + 1) as f64 / TP_OS as f64;
+            for (t, c) in row.iter_mut().enumerate() {
+                let u = (t as f64 - (half - 1.0)) - frac; // x[m-15] ..= x[m+16], x[m] at t = 15
+                let sinc = if u.abs() < 1e-12 { 1.0 } else { (PI * u).sin() / (PI * u) };
+                *c = sinc * 0.5 * (1.0 + (PI * u / half).cos());
+            }
+            // unity gain at DC so a flat signal is never over read
+            let sum: f64 = row.iter().sum();
+            row.iter_mut().for_each(|c| *c /= sum);
+        }
+        Self { w, h: [[0.0; TP_TAPS]; 2], pos: 0 }
+    }
+    fn reset(&mut self) {
+        self.h = [[0.0; TP_TAPS]; 2];
+    }
+    #[inline]
+    fn push(&mut self, l: f64, r: f64) -> f64 {
+        self.h[0][self.pos] = l;
+        self.h[1][self.pos] = r;
+        let next = (self.pos + 1) % TP_TAPS;
+        // oldest sample is at `next`; the judged sample is TP_DELAY back from the newest
+        let j = (next + TP_TAPS / 2 - 1) % TP_TAPS;
+        let mut peak = self.h[0][j].abs().max(self.h[1][j].abs());
+        for ch in 0..2 {
+            for row in &self.w {
+                let mut acc = 0.0;
+                for (t, c) in row.iter().enumerate() {
+                    acc += c * self.h[ch][(next + t) % TP_TAPS];
+                }
+                peak = peak.max(acc.abs());
+            }
+        }
+        self.pos = next;
+        peak
+    }
+}
+
 /// Look ahead brickwall limiter. Gain = moving average of a sliding minimum, so the gain always
-/// reaches the needed value exactly when the peak arrives. Sample peaks never pass the ceiling.
+/// reaches the needed value exactly when the peak arrives. The peak it looks at is the true peak
+/// (8x oversampled), so the waveform between samples stays under the ceiling too.
 pub struct Limiter {
     fs: f64,
     la: usize,
@@ -26,6 +89,8 @@ pub struct Limiter {
     ready: bool,
     push: f64,
     ceil: f64,
+    /// what the detector aims at: a hair under the ceiling to cover the estimate error
+    ceil_det: f64,
     rel_c: f64,
     dl: Vec<f64>,
     dr: Vec<f64>,
@@ -33,6 +98,7 @@ pub struct Limiter {
     mn: Vec<f64>,
     pos: usize,
     gcur: f64,
+    tp: TruePeak,
 }
 
 impl Limiter {
@@ -47,17 +113,19 @@ impl Limiter {
             ready: false,
             push: 1.0,
             ceil: 1.0,
+            ceil_det: 1.0,
             rel_c: 0.0,
-            dl: vec![0.0; la],
-            dr: vec![0.0; la],
+            dl: vec![0.0; la + TP_DELAY],
+            dr: vec![0.0; la + TP_DELAY],
             req: vec![1.0; win],
             mn: vec![1.0; win],
             pos: 0,
             gcur: 1.0,
+            tp: TruePeak::new(),
         }
     }
     pub fn latency_samples(&self) -> usize {
-        self.la
+        self.la + TP_DELAY
     }
     pub fn reset(&mut self) {
         self.dl.iter_mut().for_each(|x| *x = 0.0);
@@ -65,6 +133,7 @@ impl Limiter {
         self.req.iter_mut().for_each(|x| *x = 1.0);
         self.mn.iter_mut().for_each(|x| *x = 1.0);
         self.gcur = 1.0;
+        self.tp.reset();
     }
     pub fn gain_reduction_db(&self) -> f64 {
         -lin_to_db(self.gcur)
@@ -75,6 +144,7 @@ impl Limiter {
         }
         self.push = db_to_lin(s.push_db);
         self.ceil = db_to_lin(s.ceiling_db);
+        self.ceil_det = db_to_lin(s.ceiling_db - TP_MARGIN_DB);
         self.rel_c = (-1.0 / (s.release_ms.max(1.0) * 1e-3 * self.fs)).exp();
         self.s = *s;
         self.ready = true;
@@ -94,11 +164,13 @@ impl Limiter {
             self.mn[p] = 1.0;
             self.pos = (self.pos + 1) % (self.win * n);
             self.gcur = 1.0;
+            self.tp.push(0.0, 0.0);
             return (ol, or);
         }
         let (l, r) = if l.is_finite() && r.is_finite() { (l * self.push, r * self.push) } else { (0.0, 0.0) };
-        let peak = l.abs().max(r.abs());
-        let want = if peak > self.ceil { self.ceil / peak } else { 1.0 };
+        // true peak of the sample that entered TP_DELAY samples ago; the delay line is that much longer
+        let peak = self.tp.push(l, r);
+        let want = if peak > self.ceil_det { self.ceil_det / peak } else { 1.0 };
 
         let w = self.win;
         let p = self.pos % w;

@@ -208,7 +208,7 @@ def t_transparent():
     a, b, fs = fetch("t_transparent.wav")
     lag = best_lag(ra, a)
     d = maxdiff(ra, a, lag)
-    check("latency: aligned with the dry signal (SoundCraft compensates)", lag == 0, f"lag {lag} samples (plugin reports 96); lengths ref {len(ra)} out {len(a)}")
+    check("latency: aligned with the dry signal (SoundCraft compensates)", lag == 0, f"lag {lag} samples (plugin reports its own latency); lengths ref {len(ra)} out {len(a)}")
     check("neutral settings are transparent", d < 2e-5, f"max diff {d:.2e} ({dbv(d):.1f} dBFS)")
     return t, tref
 

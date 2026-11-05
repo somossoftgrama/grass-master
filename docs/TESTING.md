@@ -21,7 +21,7 @@ Test audio: a 20 s deterministic mix (kick, bass, chords, hats, peak -0.5 dBFS) 
 | Check | Result |
 |---|---|
 | SoundCraft scans and finds the plugin | found |
-| Latency (plugin reports 96 samples) | output aligned with the dry signal, lag 0 |
+| Latency (plugin reports 112 samples at 48 kHz) | output aligned with the dry signal, lag 0 |
 | Neutral settings are transparent | max difference 0.0 (bit exact) |
 | Limiter, +12 dB push, ceiling -1 dB | peak -1.000 dBFS, 0.02 % of samples on the ceiling (gain riding, not clipping) |
 | Limiter makes material louder | RMS -8.2 dBFS against -15.2 dry |

@@ -11,7 +11,7 @@
 ## Signal flow
 
 Trim and bass cut, 4 band EQ, glue compressor with parallel mix, tape, stereo (mid/side width with the
-side signal high passed for mono bass), look ahead limiter (2 ms, reported as 96 samples at 48 kHz),
+side signal high passed for mono bass), look ahead limiter (2 ms lookahead plus 16 samples for the 8x true peak detector, reported as 112 samples at 48 kHz),
 meters. Meters read the output and publish through a lock free bridge (`SharedMeters`) that the editor
 polls, so the editor costs nothing on the audio thread.
 

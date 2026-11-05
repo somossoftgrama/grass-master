@@ -296,3 +296,105 @@ fn biquad_peaking_gain_at_center() {
     let y: Vec<f64> = x.iter().map(|v| b.process(*v)).collect();
     assert!((rms_db(tail(&y)) - rms_db(tail(&x)) - 6.0).abs() < 0.05);
 }
+
+/// Independent true peak reference: 16x oversampling with a 64 tap windowed sinc. It shares no code
+/// with the limiter's own 4x detector, so it can disagree with it.
+fn true_peak_ref_db(x: &[f64]) -> f64 {
+    const R: usize = 16;
+    const H: i64 = 32;
+    let sinc = |u: f64| if u.abs() < 1e-12 { 1.0 } else { (PI * u).sin() / (PI * u) };
+    let mut ker = vec![[0.0f64; (2 * H) as usize]; R];
+    for (k, row) in ker.iter_mut().enumerate() {
+        let f = k as f64 / R as f64;
+        for (t, c) in row.iter_mut().enumerate() {
+            let u = (t as i64 - (H - 1)) as f64 - f; // x[m-31] ..= x[m+32]
+            *c = sinc(u) * 0.5 * (1.0 + (PI * u / H as f64).cos());
+        }
+    }
+    let mut peak = 0.0f64;
+    for m in (H as usize)..x.len().saturating_sub(H as usize + 1) {
+        for row in &ker {
+            let mut acc = 0.0;
+            for (t, c) in row.iter().enumerate() {
+                acc += c * x[m + t - (H as usize - 1)];
+            }
+            peak = peak.max(acc.abs());
+        }
+    }
+    lin_to_db(peak)
+}
+
+fn run_limiter(x: &[f64], push_db: f64, ceil_db: f64) -> Vec<f64> {
+    let mut lim = Limiter::new(FS);
+    lim.set(&LimiterSettings { enabled: true, push_db, ceiling_db: ceil_db, release_ms: 120.0 });
+    let lat = lim.latency_samples();
+    let mut out = Vec::with_capacity(x.len());
+    for (i, v) in x.iter().enumerate() {
+        out.push(lim.process(*v, *v).0);
+        let _ = i;
+    }
+    out.split_off(lat) // drop the latency so the output lines up with the input
+}
+
+#[test]
+fn limiter_true_peak_inter_sample_sine_stays_under_ceiling() {
+    // fs/4 with a 45 degree phase: every sample reads 0.707 (-3 dB) but the waveform reaches 1.0 (0 dB)
+    let x = sine(FS / 4.0, 1.0, 48_000, PI / 4.0);
+    let sample_peak = lin_to_db(x.iter().fold(0.0f64, |a, v| a.max(v.abs())));
+    let input_tp = true_peak_ref_db(&x);
+    assert!(sample_peak < -2.9 && input_tp > -0.1, "test signal is wrong: sp {sample_peak} tp {input_tp}");
+    let y = run_limiter(&x, 0.0, -1.0);
+    let tp = true_peak_ref_db(&y[12_000..]);
+    eprintln!("isp sine: input tp {input_tp:.3} dB, output tp {tp:.3} dB (ceiling -1.000)");
+    assert!(tp <= -1.0 + 0.02, "true peak {tp} dB over the -1 dB ceiling");
+}
+
+/// Band limited program: many sines up to 17.5 kHz (what a lowpassed MP3 master looks like).
+fn multisine(n: usize, seed: u64, level: f64) -> Vec<f64> {
+    let mut s = seed;
+    let mut next = || {
+        s = s.wrapping_mul(6364136223846793005).wrapping_add(1442695040888963407);
+        (s >> 33) as f64 / (1u64 << 31) as f64
+    };
+    let parts: Vec<(f64, f64, f64)> = (0..200).map(|_| (60.0 + next() * 17_440.0, next() * 2.0 * PI, 0.3 + next())).collect();
+    (0..n)
+        .map(|i| {
+            let t = i as f64 / FS;
+            // gentle program like envelope so there are loud and quiet passages
+            let env = 0.55 + 0.45 * (2.0 * PI * 3.0 * t).sin();
+            level * env * parts.iter().map(|(f, ph, a)| a * (2.0 * PI * f * t + ph).sin()).sum::<f64>() / 12.0
+        })
+        .collect()
+}
+
+#[test]
+fn limiter_true_peak_band_limited_material_stays_under_ceiling() {
+    for (seed, push) in [(1u64, 6.0), (2, 9.0), (3, 12.0)] {
+        let x = multisine(96_000, seed, 1.0);
+        for ceil in [-1.0, -2.0, -0.3] {
+            let y = run_limiter(&x, push, ceil);
+            let tp = true_peak_ref_db(&y[12_000..]);
+            let gr = lin_to_db(x.iter().fold(0.0f64, |a, v| a.max(v.abs()))) + push - ceil;
+            eprintln!("multisine seed {seed} push {push:.0} ceil {ceil:.1}: output tp {tp:.3} dB (over by {:+.3} dB, peak was {gr:.1} dB above ceiling)", tp - ceil);
+            assert!(tp <= ceil + 0.05, "true peak {tp} dB over the {ceil} dB ceiling");
+        }
+    }
+}
+
+#[test]
+fn limiter_white_noise_is_reported_not_asserted() {
+    // Noise with energy up to Nyquist hides peaks between samples that no finite filter finds. This
+    // only prints how far a very fine reference sees the output over the ceiling.
+    let mut seed = 987654321u64;
+    let x: Vec<f64> = (0..96_000)
+        .map(|i| {
+            seed = seed.wrapping_mul(6364136223846793005).wrapping_add(1442695040888963407);
+            let n = ((seed >> 33) as f64 / (1u64 << 31) as f64) * 2.0 - 1.0;
+            n * if (i / 12_000) % 2 == 0 { 1.0 } else { 0.1 }
+        })
+        .collect();
+    let y = run_limiter(&x, 12.0, -1.0);
+    eprintln!("white noise to Nyquist, ceil -1.0: reference true peak {:.3} dB", true_peak_ref_db(&y[12_000..]));
+    // the sample peak is still hard limited
+    assert!(y.iter().all(|v| v.abs() <= db_to_lin(-1.0) + 1e-12));
+}
