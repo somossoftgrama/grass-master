@@ -1,0 +1,332 @@
+"""Grass Master test bench: runs SoundCraft (soundcraft-cli.exe) on the home PC, bounces audio through the
+installed Windows .clap and checks the results here. Pure stdlib.
+
+usage: pc_tests.py [test names...]   (default: all)
+"""
+import json, math, os, struct, subprocess, sys, time
+from array import array
+
+SCR = os.path.expanduser(os.environ.get("GM_WORK", "~/gm-work"))
+LOCAL = os.path.join(SCR, "pctest")
+KEY = os.path.expanduser(os.environ.get("GM_PC_KEY", "~/.ssh/id_ed25519"))
+PC = os.environ["GM_PC"]
+PCUSER = os.environ.get("GM_PC_USERDIR", "C:/Users/YOUR_USER")  # Windows user folder on the test PC
+PCDIR = PCUSER + "/AppData/Local/Temp/gt"
+PCDIR_W = PCDIR.replace("/", "\\")
+CLI = r'"C:\Program Files\SoundCraft\soundcraft-cli.exe"'
+PLUGIN = "clap:com.softgrama.grass-master"
+FS = 48000
+
+# --- parameter ids by name (from the Linux probe, ids are hashes of the stable param ids) ---
+IDS = {}
+for line in open(os.path.join(SCR, "params.txt")):
+    _, rest = line.strip().split(" ", 1)
+    pid, name = rest.split("|")[:2]
+    IDS[name] = pid
+
+
+def P(**kw):
+    """name -> normalized value; keys use underscores for spaces."""
+    return {IDS[k.replace("_", " ")]: v for k, v in kw.items()}
+
+
+# plain -> normalized helpers (nih-plug exposes normalized values to the host)
+def lin(v, lo, hi):
+    return (v - lo) / (hi - lo)
+
+
+# --- remote helpers ---
+def ssh(cmd, timeout=240):
+    r = subprocess.run(["ssh", "-i", KEY, "-o", "BatchMode=yes", "-o", "ConnectTimeout=15", PC, cmd],
+                       capture_output=True, text=True, timeout=timeout)
+    return r.returncode, (r.stdout + r.stderr).replace("\r", "")
+
+
+def scp_to(local, remote):
+    r = subprocess.run(["scp", "-q", "-i", KEY, "-o", "BatchMode=yes", local, f"{PC}:{remote}"], capture_output=True, text=True)
+    assert r.returncode == 0, r.stderr
+
+
+def scp_from(remote, local):
+    r = subprocess.run(["scp", "-q", "-i", KEY, "-o", "BatchMode=yes", f"{PC}:{remote}", local], capture_output=True, text=True)
+    assert r.returncode == 0, r.stderr
+
+
+def run_script(name, lines, extra="", timeout=300):
+    path = os.path.join(LOCAL, name + ".txt")
+    open(path, "w").write("\n".join(lines) + "\n")
+    scp_to(path, f"{PCDIR}/{name}.txt")
+    t0 = time.time()
+    rc, out = ssh(f'{CLI} script "{PCDIR_W}\\{name}.txt" {extra}', timeout=timeout)
+    return rc, out, time.time() - t0
+
+
+def fetch(name):
+    local = os.path.join(LOCAL, name)
+    scp_from(f"{PCDIR}/{name}", local)
+    return read_wav(local)
+
+
+# --- audio helpers ---
+def read_wav(path):
+    b = open(path, "rb").read()
+    assert b[:4] == b"RIFF"
+    pos = 12
+    fmt = None
+    while pos < len(b):
+        cid = b[pos:pos + 4]
+        sz = struct.unpack_from("<I", b, pos + 4)[0]
+        if cid == b"fmt ":
+            fmt = struct.unpack_from("<HHIIHH", b, pos + 8)
+            if fmt[0] == 0xFFFE and sz >= 40:
+                sub = struct.unpack_from("<H", b, pos + 8 + 24)[0]
+                fmt = (sub,) + fmt[1:]
+        elif cid == b"data":
+            raw = b[pos + 8:pos + 8 + sz]
+            tag, ch, fs, _, _, bits = fmt
+            if tag == 3 and bits == 32:
+                a = array("f")
+                a.frombytes(raw[: len(raw) // 4 * 4])
+                vals = list(a)
+            elif tag == 1 and bits == 24:
+                vals = []
+                for i in range(0, len(raw) - 2, 3):
+                    v = raw[i] | (raw[i + 1] << 8) | (raw[i + 2] << 16)
+                    if v & 0x800000:
+                        v -= 1 << 24
+                    vals.append(v / 8388608.0)
+            elif tag == 1 and bits == 16:
+                a = array("h")
+                a.frombytes(raw[: len(raw) // 2 * 2])
+                vals = [v / 32768.0 for v in a]
+            else:
+                raise ValueError(f"unsupported wav {fmt}")
+            return vals[0::ch], vals[1::ch] if ch > 1 else vals[0::ch], fs
+        pos += 8 + sz + (sz & 1)
+    raise ValueError("no data")
+
+
+def peak(x):
+    return max(abs(v) for v in x)
+
+
+def rms(x):
+    return math.sqrt(sum(v * v for v in x) / len(x))
+
+
+def dbv(x):
+    return 20 * math.log10(max(x, 1e-12))
+
+
+def tail(x, frac=0.5):
+    return x[int(len(x) * frac):]
+
+
+def goertzel(x, f):
+    re = im = 0.0
+    w = 2 * math.pi * f / FS
+    c, s = math.cos(w), math.sin(w)
+    # recurrence for speed
+    cr, ci = 1.0, 0.0
+    for v in x:
+        re += v * cr
+        im -= v * ci
+        cr, ci = cr * c - ci * s, ci * c + cr * s
+    return 2 * math.hypot(re, im) / len(x)
+
+
+def best_lag(a, b, maxlag=300, n=20000, start=24000):
+    """lag k such that b[i+k] ~ a[i]."""
+    seg = a[start:start + n]
+    best = None
+    for k in range(-maxlag, maxlag + 1):
+        s = 0.0
+        bb = b[start + k:start + k + n]
+        for i in range(0, n, 3):
+            s += seg[i] * bb[i]
+        if best is None or s > best[1]:
+            best = (k, s)
+    return best[0]
+
+
+def maxdiff(a, b, lag=0):
+    n = min(len(a), len(b)) - abs(lag) - 10
+    m = 0.0
+    for i in range(10, n):
+        j = i + lag
+        d = abs(a[i] - b[j])
+        if d > m:
+            m = d
+    return m
+
+
+# --- session snippets ---
+def imp(stem):
+    return f'file.import_audio {{"path":"{PCDIR}/{stem}.wav"}}'
+
+
+def ins(stem, params, slot=0):
+    return "mix.insert " + json.dumps({"track": stem, "slot": slot, "plugin": PLUGIN, "params": params})
+
+
+def bounce(out):
+    return "file.bounce_mix " + json.dumps({"path": f"{PCDIR}/{out}", "format": "wav", "bit_depth": "32f", "normalize": False, "dither": False})
+
+
+NEUTRAL = dict(EQ=0, Glue=0, Tape=0, Mono_Bass=0, Limiter=1, Limiter_Push=0, Ceiling=1.0)
+
+RESULTS = []
+
+
+def check(name, ok, detail):
+    RESULTS.append((name, ok, detail))
+    print(("PASS " if ok else "FAIL ") + name + "  " + detail, flush=True)
+
+
+def need(rc, out, what):
+    if rc != 0 or "error" in out.lower().split("\n")[-1].lower():
+        print("SCRIPT PROBLEM in", what, "rc", rc, out[-600:])
+    return rc == 0
+
+
+def ref_bounce(stem):
+    out = f"ref_{stem}.wav"
+    rc, o, t = run_script(f"ref_{stem}", [imp(stem), bounce(out)])
+    assert rc == 0, o
+    return fetch(out), t
+
+
+def t_load():
+    rc, out = ssh(f'{CLI} run --cmd engine.clap_plugins')
+    check("scan: SoundCraft on the PC finds Grass Master", PLUGIN in out, "found" if PLUGIN in out else out[:200])
+
+
+def t_transparent():
+    (ra, rb, _), tref = ref_bounce("music")
+    rc, o, t = run_script("t_transparent", [imp("music"), ins("music", P(**NEUTRAL)), bounce("t_transparent.wav")])
+    need(rc, o, "transparent")
+    a, b, fs = fetch("t_transparent.wav")
+    lag = best_lag(ra, a)
+    d = maxdiff(ra, a, lag)
+    check("latency: aligned with the dry signal (SoundCraft compensates)", lag == 0, f"lag {lag} samples (plugin reports 96); lengths ref {len(ra)} out {len(a)}")
+    check("neutral settings are transparent", d < 2e-5, f"max diff {d:.2e} ({dbv(d):.1f} dBFS)")
+    return t, tref
+
+
+def t_limiter():
+    p = P(**{**NEUTRAL, "Limiter_Push": lin(12, 0, 18), "Ceiling": lin(-1, -12, 0)})
+    rc, o, t = run_script("t_limiter", [imp("music"), ins("music", p), bounce("t_limiter.wav")])
+    need(rc, o, "limiter")
+    a, b, _ = fetch("t_limiter.wav")
+    pk = max(peak(a), peak(b))
+    check("limiter: +12 dB push never passes the -1 dB ceiling", pk <= 10 ** (-1 / 20) + 1e-6, f"peak {dbv(pk):.3f} dBFS (ceiling -1.000)")
+    rr = rms(a)
+    (ra, _, _), _ = ref_bounce("music")
+    check("limiter: material is louder than the dry one", rr > rms(ra) * 1.5, f"rms {dbv(rr):.1f} dBFS vs dry {dbv(rms(ra)):.1f}")
+    # sanity: not just a hard clip. Count how many samples sit exactly on the ceiling.
+    on = sum(1 for v in a if abs(abs(v) - 10 ** (-1 / 20)) < 1e-6)
+    check("limiter: gain riding, not hard clipping", on < len(a) * 0.002, f"{on} samples on the ceiling ({100 * on / len(a):.3f} %)")
+
+
+def t_glue():
+    p = P(**{**NEUTRAL, "Glue": 1, "Glue_Threshold": lin(-30, -40, 0), "Ceiling": 1.0, "Limiter": 0})
+    rc, o, t = run_script("t_glue", [imp("sine1k"), ins("sine1k", p), bounce("t_glue.wav")])
+    need(rc, o, "glue")
+    a, b, _ = fetch("t_glue.wav")
+    (ra, _, _), _ = ref_bounce("sine1k")
+    gr = dbv(rms(tail(ra))) - dbv(rms(tail(a, 0.6)))
+    check("glue: 2:1 above a -30 dB threshold takes ~9 dB off a -12 dB tone", 7.0 <= gr <= 10.5, f"gain reduction {gr:.2f} dB")
+    p2 = P(**{**NEUTRAL, "Glue": 1, "Glue_Threshold": lin(-30, -40, 0), "Glue_Mix": 0.5, "Limiter": 0})
+    rc, o, t = run_script("t_glue_mix", [imp("sine1k"), ins("sine1k", p2), bounce("t_glue_mix.wav")])
+    a2, _, _ = fetch("t_glue_mix.wav")
+    r2 = dbv(rms(tail(a2, 0.6)))
+    check("glue: 50 % parallel mix sits between dry and fully compressed", dbv(rms(tail(a, 0.6))) < r2 < dbv(rms(tail(ra))), f"dry {dbv(rms(tail(ra))):.1f}, mix50 {r2:.1f}, wet {dbv(rms(tail(a, 0.6))):.1f} dBFS")
+
+
+def t_tape():
+    def h3(drive):
+        p = P(**{**NEUTRAL, "Tape": 1, "Tape_Drive": lin(drive, 0, 18), "Tape_Tone": 1.0})
+        n = f"t_tape_{int(drive)}"
+        rc, o, t = run_script(n, [imp("sine1k"), ins("sine1k", p), bounce(n + ".wav")])
+        need(rc, o, n)
+        a, _, _ = fetch(n + ".wav")
+        y = tail(a)
+        return dbv(goertzel(y, 3000) / goertzel(y, 1000)), sum(y) / len(y)
+    lo, _ = h3(3)
+    hi, dc = h3(12)
+    check("tape: 3rd harmonic grows with drive", hi > lo + 3, f"{lo:.1f} dB at 3 dB drive -> {hi:.1f} dB at 12 dB drive")
+    check("tape: harmonic level is musical, no DC leak", -50 < hi < -5 and abs(dc) < 1e-3, f"h3 {hi:.1f} dB, DC {dc:.1e}")
+
+
+def t_eq():
+    p = P(**{**NEUTRAL, "EQ": 1, "LF_Gain": 1.0})
+    rc, o, t = run_script("t_eq", [imp("sine30"), ins("sine30", p), bounce("t_eq.wav")])
+    need(rc, o, "eq")
+    a, _, _ = fetch("t_eq.wav")
+    (ra, _, _), _ = ref_bounce("sine30")
+    g = dbv(rms(tail(a))) - dbv(rms(tail(ra)))
+    check("eq: +12 dB low shelf lifts 30 Hz by ~11 dB", 9.0 <= g <= 12.5, f"{g:.2f} dB")
+
+
+def t_monobass():
+    def level(on):
+        p = P(**{**NEUTRAL, "Mono_Bass": on})
+        n = f"t_mb_{on}"
+        rc, o, t = run_script(n, [imp("side50"), ins("side50", p), bounce(n + ".wav")])
+        need(rc, o, n)
+        a, _, _ = fetch(n + ".wav")
+        return dbv(rms(tail(a)))
+    off, on = level(0), level(1)
+    check("stereo: mono bass removes out of phase 50 Hz", on < off - 25, f"off {off:.1f} dBFS, on {on:.1f} dBFS")
+
+
+def t_state():
+    p = P(**{**NEUTRAL, "Input_Trim": lin(-3, -12, 12), "Glue": 1, "Glue_Threshold": lin(-20, -40, 0), "Tape": 1,
+             "Tape_Drive": lin(6, 0, 18), "EQ": 1, "HF_Gain": lin(3, -12, 12), "Ceiling": lin(-2, -12, 0)})
+    rc, o, _ = run_script("t_state_a", [imp("music"), ins("music", p), bounce("t_state_a.wav")])
+    need(rc, o, "state a")
+    a, _, _ = fetch("t_state_a.wav")
+    rc, o, _ = run_script("t_state_save", [imp("music"), ins("music", p)], extra=f'--save "{PCDIR_W}\\gm_state.scraft"')
+    need(rc, o, "save")
+    rc, o, _ = run_script("t_state_load", [bounce("t_state_b.wav")], extra=f'--in "{PCDIR_W}\\gm_state.scraft"')
+    need(rc, o, "load")
+    b, _, _ = fetch("t_state_b.wav")
+    d = maxdiff(a, b)
+    check("state: a saved and reopened session sounds identical", d < 1e-6 and abs(len(a) - len(b)) < 2, f"max diff {d:.2e}, lengths {len(a)}/{len(b)}")
+    pk = peak(a)
+    check("state: custom ceiling (-2 dB) respected after the whole chain", pk <= 10 ** (-2 / 20) + 1e-6, f"peak {dbv(pk):.3f} dBFS")
+
+
+def t_bypass():
+    (ra, _, _), _ = ref_bounce("music")
+    p = P(**{**NEUTRAL, "Limiter_Push": lin(12, 0, 18), "Ceiling": lin(-6, -12, 0), "Limiter": 1})
+    rc, o, _ = run_script("t_bypass", [imp("music"), ins("music", p), "mix.insert_bypass " + json.dumps({"track": "music", "slot": 0, "bypass": True}), bounce("t_bypass.wav")])
+    need(rc, o, "bypass")
+    a, _, _ = fetch("t_bypass.wav")
+    lag = best_lag(ra, a)
+    d = maxdiff(ra, a, lag)
+    check("bypass: a bypassed insert leaves the audio untouched", d < 2e-5, f"max diff {d:.2e}, lag {lag}")
+
+
+def t_perf():
+    (ra, _, _), tref = ref_bounce("music")
+    p = P(**{**NEUTRAL, "EQ": 1, "Glue": 1, "Tape": 1, "Mono_Bass": 1, "Limiter": 1, "LF_Gain": 0.6, "Tape_Drive": 0.3})
+    rc, o, t = run_script("t_perf", [imp("music"), ins("music", p), bounce("t_perf.wav")])
+    need(rc, o, "perf")
+    check("speed: bouncing 20 s with the full chain is quick", t < 30, f"{t:.1f} s wall (incl. ssh, copy and startup), dry reference {tref:.1f} s")
+
+
+TESTS = dict(load=t_load, transparent=t_transparent, limiter=t_limiter, glue=t_glue, tape=t_tape, eq=t_eq,
+             monobass=t_monobass, state=t_state, bypass=t_bypass, perf=t_perf)
+
+if __name__ == "__main__":
+    names = sys.argv[1:] or list(TESTS)
+    for n in names:
+        try:
+            TESTS[n]()
+        except Exception as e:
+            check(n + " (harness)", False, repr(e)[:300])
+    ok = sum(1 for r in RESULTS if r[1])
+    print(f"\n{ok}/{len(RESULTS)} checks passed")
+    json.dump(RESULTS, open(os.path.join(SCR, "pc_results.json"), "w"))
+    sys.exit(0 if ok == len(RESULTS) else 1)

@@ -37,6 +37,13 @@ readouts for LUFS (integrated, short term, momentary), true peak and RMS, LED la
 correlation bar. The standalone build (`--features standalone`) is for local screenshots only and is
 never part of the release.
 
+## Documentation
+
+- [docs/TESTING.md](docs/TESTING.md): what was tested, how, and the measured results (and the gaps).
+- [docs/DEVELOPMENT.md](docs/DEVELOPMENT.md): layout, the nih-plug patch, local screenshots, release checklist.
+
+![Grass Master editor inside SoundCraft on Windows](docs/grass-master-ui-windows.png)
+
 ## License
 
 MIT. Built with [nih-plug](https://github.com/robbert-vdh/nih-plug) (ISC).
