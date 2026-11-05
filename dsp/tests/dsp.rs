@@ -5,7 +5,9 @@ use grama_dsp::input::{InputSettings, InputStage};
 use grama_dsp::limiter::{Limiter, LimiterSettings};
 use grama_dsp::meter::SharedMeters;
 use grama_dsp::stereo::{Stereo, StereoSettings};
-use grama_dsp::tape::{Tape, TapeSettings};
+use grama_dsp::colour::Colour;
+use grama_dsp::tape::TapeSettings;
+use grama_dsp::vintage::VintageSettings;
 use grama_dsp::{db_to_lin, lin_to_db, Chain, ChainSettings};
 use std::f64::consts::PI;
 
@@ -122,15 +124,15 @@ fn glue_slope_and_parallel() {
 
 #[test]
 fn tape_is_transparent_at_zero_and_adds_odd_harmonics() {
-    let mut t = Tape::new(FS);
-    t.set(&TapeSettings { drive_db: 0.0, tone_hz: 20000.0, bump_db: 0.0, ..Default::default() });
+    let mut t = Colour::new(FS);
+    t.set(&TapeSettings { drive_db: 0.0, tone_hz: 20000.0, bump_db: 0.0, ..Default::default() }, &VintageSettings::default());
     let x = sine(1000.0, 0.3, 48000, 0.0);
     let y: Vec<f64> = x.iter().map(|v| t.process(*v, *v).0).collect();
     assert!((rms_db(tail(&y)) - rms_db(tail(&x))).abs() < 0.05, "tape at 0 drive is not transparent");
 
     let thd = |drive: f64| {
-        let mut t = Tape::new(FS);
-        t.set(&TapeSettings { drive_db: drive, tone_hz: 20000.0, ..Default::default() });
+        let mut t = Colour::new(FS);
+        t.set(&TapeSettings { drive_db: drive, tone_hz: 20000.0, ..Default::default() }, &VintageSettings::default());
         let x = sine(1000.0, 0.3, 96000, 0.0);
         let y: Vec<f64> = x.iter().map(|v| t.process(*v, *v).0).collect();
         let y = tail(&y).to_vec();

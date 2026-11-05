@@ -1,6 +1,7 @@
 use grama_dsp::{Chain, ChainSettings, SharedMeters};
 use std::time::Instant;
 fn main() {
+    let vintage = std::env::args().nth(1).as_deref() == Some("vintage");
     let fs = 48000.0;
     let mut c = Chain::new(fs, SharedMeters::new());
     let mut s = ChainSettings::default();
@@ -8,6 +9,9 @@ fn main() {
     s.glue.threshold_db = -18.0; s.glue.mix = 0.6;
     s.tape.drive_db = 6.0; s.tape.bump_db = 1.5; s.tape.tone_hz = 14000.0;
     s.limiter.push_db = 6.0;
+    if vintage {
+        s.vintage = grama_dsp::vintage::VintageSettings { enabled: true, mode: grama_dsp::vintage::VintageMode::Tape, drive_db: 8.0, mix: 1.0 };
+    }
     c.set(&s);
     let secs = 300usize;
     let n = (fs as usize) * secs;

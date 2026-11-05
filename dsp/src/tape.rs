@@ -18,21 +18,14 @@ impl Default for TapeSettings {
     }
 }
 
-#[inline]
-fn lncosh(x: f64) -> f64 {
-    let a = x.abs();
-    a + (-2.0 * a).exp().ln_1p() - std::f64::consts::LN_2
-}
-
-/// Tape style saturation: first order antiderivative anti-aliased tanh with a slight asymmetry,
-/// head bump, top roll off and DC blocker. Zero latency, no oversampling.
+/// Tape style saturation with a slight asymmetry, head bump, top roll off and DC blocker.
+/// It runs at twice the sample rate inside `Colour` (see `oversample`): plain tanh, flat response.
 pub struct Tape {
     fs: f64,
     s: TapeSettings,
     ready: bool,
     g: f64,
     bias: f64,
-    x1: [f64; 2],
     bump: [Biquad; 2],
     lp: [[Biquad; 2]; 2],
     dc_r: f64,
@@ -43,21 +36,19 @@ pub struct Tape {
 impl Tape {
     pub fn new(fs: f64) -> Self {
         Self {
-            fs,
+            fs: 2.0 * fs,
             s: TapeSettings::default(),
             ready: false,
             g: 1.0,
             bias: 0.0,
-            x1: [0.0; 2],
             bump: [Biquad::new(Coeffs::IDENTITY); 2],
             lp: [[Biquad::new(Coeffs::IDENTITY); 2]; 2],
-            dc_r: 1.0 - 2.0 * PI * 5.0 / fs,
+            dc_r: 1.0 - 2.0 * PI * 5.0 / (2.0 * fs),
             dc_x: [0.0; 2],
             dc_y: [0.0; 2],
         }
     }
     pub fn reset(&mut self) {
-        self.x1 = [0.0; 2];
         self.dc_x = [0.0; 2];
         self.dc_y = [0.0; 2];
         self.bump.iter_mut().for_each(Biquad::reset);
@@ -78,19 +69,12 @@ impl Tape {
     }
 
     #[inline]
-    fn sat(&mut self, ch: usize, x: f64) -> f64 {
+    fn sat(&mut self, _ch: usize, x: f64) -> f64 {
         let u = x * self.g;
         let b = self.bias;
         let tb = b.tanh();
-        let d = u - self.x1[ch];
-        let y = if d.abs() < 1e-6 {
-            (0.5 * (u + self.x1[ch]) + b).tanh() - tb
-        } else {
-            let f = |v: f64| lncosh(v + b) - v * tb;
-            (f(u) - f(self.x1[ch])) / d
-        };
-        self.x1[ch] = u;
-        y / self.g
+        let slope = 1.0 - tb * tb; // keeps the small signal gain at exactly unity
+        ((u + b).tanh() - tb) / (slope * self.g)
     }
 
     #[inline]
@@ -109,9 +93,15 @@ impl Tape {
         out
     }
 
+    /// True when the stage changes the signal. When false the colour section can be skipped.
+    pub fn active(&self) -> bool {
+        self.s.enabled && (self.s.drive_db > 0.05 || self.s.bump_db.abs() > 0.01 || self.s.tone_hz < 19500.0)
+    }
+
+    /// One sample pair at twice the base rate.
     #[inline]
-    pub fn process(&mut self, l: f64, r: f64) -> (f64, f64) {
-        if !self.s.enabled {
+    pub fn process_os(&mut self, l: f64, r: f64) -> (f64, f64) {
+        if !self.active() {
             return (l, r);
         }
         let (wl, wr) = (self.ch(0, l), self.ch(1, r));

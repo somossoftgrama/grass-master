@@ -1,6 +1,6 @@
 //! Grass Master editor, phase 2: vintage layout. Hand drawn knobs, LCD readouts, LED ladders and VU
 //! needles. The editor only reads the lock free meter bridge, so it costs nothing on the audio thread.
-use crate::GrassParams;
+use crate::{GrassParams, VintageVoice};
 use grama_dsp::SharedMeters;
 use nih_plug::prelude::*;
 use nih_plug_egui::{
@@ -12,7 +12,7 @@ use std::f32::consts::PI;
 use std::sync::Arc;
 
 pub const WIDTH: u32 = 960;
-pub const HEIGHT: u32 = 540;
+pub const HEIGHT: u32 = 680;
 
 pub fn default_state() -> Arc<EguiState> {
     EguiState::from_size(WIDTH, HEIGHT)
@@ -209,6 +209,27 @@ fn button(ui: &egui::Ui, setter: &ParamSetter, cell: Rect, label: &str, p: &Bool
     pt.text(rect.center() + vec2(0.0, 8.0), Align2::CENTER_CENTER, label, FontId::proportional(9.5), DIM);
 }
 
+/// Three stacked buttons (one LED each) that pick the voicing of the vintage stage.
+fn voice_selector(ui: &egui::Ui, setter: &ParamSetter, cell: Rect, p: &EnumParam<VintageVoice>, dim: bool) {
+    let names = ["CONSOLE", "TUBE", "TAPE"];
+    let cur = p.value() as usize;
+    for (i, name) in names.iter().enumerate() {
+        let rect = Rect::from_min_size(cell.min + vec2(4.0, 6.0 + i as f32 * 30.0), vec2(CELL_W - 8.0, 26.0));
+        let resp = ui.interact(rect, ui.id().with(("voice", i)), Sense::click());
+        if resp.clicked() {
+            setter.begin_set_parameter(p);
+            setter.set_parameter(p, VintageVoice::from_index(i));
+            setter.end_set_parameter(p);
+        }
+        let pt = ui.painter();
+        pt.rect_filled(rect, 4.0, if resp.hovered() { Color32::from_rgb(56, 50, 43) } else { Color32::from_rgb(46, 41, 36) });
+        pt.rect_stroke(rect, 4.0, Stroke::new(1.0, PANEL_EDGE), StrokeKind::Inside);
+        led(ui, rect.min + vec2(11.0, 13.0), i == cur && !dim);
+        let c = if i == cur { dimmed(CREAM, dim) } else { DIM.gamma_multiply(if dim { 0.5 } else { 1.0 }) };
+        pt.text(rect.min + vec2(22.0, 13.0), Align2::LEFT_CENTER, *name, FontId::proportional(8.5), c);
+    }
+}
+
 /// VU style gain reduction dial. Needle starts on the left (0 dB) and swings right.
 fn vu(ui: &egui::Ui, rect: Rect, title: &str, value: f32, max: f32, key: &str) {
     let sid = ui.id().with(("vu", key));
@@ -346,11 +367,14 @@ pub fn create(params: Arc<GrassParams>, meters: Arc<SharedMeters>) -> Option<Box
                 let r_glue = Rect::from_min_size(left + vec2(in_w + eq_w + 2.0 * GAP, 0.0), vec2(eq_w, h3));
                 let y2 = left.y + h3 + GAP;
                 let r_tape = Rect::from_min_size(Pos2::new(left.x, y2), vec2(eq_w, h1));
+                let v_w = 3.0 * CELL_W + 2.0 * PAD;
+                let r_vint = Rect::from_min_size(Pos2::new(left.x + eq_w + GAP, y2), vec2(v_w, h1));
                 let st_w = 2.0 * CELL_W + 2.0 * PAD;
-                let r_stereo = Rect::from_min_size(Pos2::new(left.x + eq_w + GAP, y2), vec2(st_w, h1));
-                let r_lim = Rect::from_min_size(Pos2::new(left.x + eq_w + st_w + 2.0 * GAP, y2), vec2(3.0 * CELL_W + 2.0 * PAD, h1));
+                let r_stereo = Rect::from_min_size(Pos2::new(left.x + eq_w + v_w + 2.0 * GAP, y2), vec2(st_w, h1));
+                let y3 = y2 + h1 + GAP;
+                let r_lim = Rect::from_min_size(Pos2::new(left.x, y3), vec2(3.0 * CELL_W + 2.0 * PAD, h1));
                 let right_x = left.x + in_w + 2.0 * eq_w + 3.0 * GAP;
-                let r_meters = Rect::from_min_max(Pos2::new(right_x, left.y), Pos2::new(o.x + WIDTH as f32 - 10.0, y2 + h1));
+                let r_meters = Rect::from_min_max(Pos2::new(right_x, left.y), Pos2::new(o.x + WIDTH as f32 - 10.0, y3 + h1));
 
                 // INPUT
                 panel(ui, r_input, "INPUT");
@@ -399,6 +423,14 @@ pub fn create(params: Arc<GrassParams>, meters: Arc<SharedMeters>) -> Option<Box
                 knob(ui, setter, &p.t_bump, "BUMP", cell(r_tape, 2, 0), false, d);
                 knob(ui, setter, &p.t_mix, "MIX", cell(r_tape, 3, 0), false, d);
 
+                // VINTAGE
+                panel(ui, r_vint, "VINTAGE");
+                title_toggle(ui, setter, r_vint, 44.0, "ON", &p.vint_on);
+                let d = !p.vint_on.value();
+                voice_selector(ui, setter, cell(r_vint, 0, 0), &p.vint_mode, d);
+                knob(ui, setter, &p.vint_drive, "DRIVE", cell(r_vint, 1, 0), false, d);
+                knob(ui, setter, &p.vint_mix, "MIX", cell(r_vint, 2, 0), false, d);
+
                 // STEREO
                 panel(ui, r_stereo, "STEREO");
                 title_toggle(ui, setter, r_stereo, 80.0, "MONO BASS", &p.bm_on);
@@ -412,6 +444,14 @@ pub fn create(params: Arc<GrassParams>, meters: Arc<SharedMeters>) -> Option<Box
                 knob(ui, setter, &p.l_push, "PUSH", cell(r_lim, 0, 0), false, d);
                 knob(ui, setter, &p.l_ceil, "CEILING", cell(r_lim, 1, 0), false, d);
                 knob(ui, setter, &p.l_rel, "RELEASE", cell(r_lim, 2, 0), false, d);
+
+                ui.painter().text(
+                    Pos2::new(r_lim.max.x + 18.0, r_lim.center().y),
+                    Align2::LEFT_CENTER,
+                    "TRIM > EQ > GLUE > TAPE > VINTAGE > STEREO > LIMITER",
+                    FontId::proportional(10.0),
+                    DIM.gamma_multiply(0.7),
+                );
 
                 // METERS
                 panel(ui, r_meters, "METERS");
@@ -445,7 +485,8 @@ pub fn create(params: Arc<GrassParams>, meters: Arc<SharedMeters>) -> Option<Box
                 y += 16.0;
                 correlation_bar(ui, Rect::from_min_size(Pos2::new(x, y), vec2(w, 14.0)), r.correlation);
                 y += 24.0;
-                vu(ui, Rect::from_min_size(Pos2::new(x, y), vec2(w, 90.0)), "LIMITER GR", r.limiter_gr_db, 12.0, "lim");
+                let vu_h = (r_meters.max.y - 40.0 - y).max(90.0);
+                vu(ui, Rect::from_min_size(Pos2::new(x, y), vec2(w, vu_h)), "LIMITER GR", r.limiter_gr_db, 12.0, "lim");
 
                 let rb = Rect::from_min_size(Pos2::new(x, r_meters.max.y - 32.0), vec2(w, 22.0));
                 let resp = ui.interact(rb, ui.id().with("reset"), Sense::click());

@@ -77,5 +77,10 @@ if __name__ == "__main__":
     write_wav(os.path.join(OUT, "sine30.wav"), s, s)
     s = sine(50.0, db(-12), 4.0)
     write_wav(os.path.join(OUT, "side50.wav"), s, [-x for x in s])
+    # vintage stage tests
+    for name, fr, lvl in (("sine60", 60.0, -12), ("sine2k", 2000.0, -12), ("sine1k_8", 1000.0, -8), ("sine9k_8", 9000.0, -8),
+                          ("small1k", 1000.0, -50), ("small10k", 10000.0, -50)):
+        s = sine(fr, db(lvl), 4.0)
+        write_wav(os.path.join(OUT, name + ".wav"), s, s)
     for f in sorted(os.listdir(OUT)):
         print(f, os.path.getsize(os.path.join(OUT, f)))

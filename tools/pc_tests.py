@@ -308,6 +308,49 @@ def t_bypass():
     check("bypass: a bypassed insert leaves the audio untouched", d < 2e-5, f"max diff {d:.2e}, lag {lag}")
 
 
+def t_vintage():
+    """The vintage stage: three voicings, measured on bounced audio. Mode is a plain index (0 console, 1 tube, 2 tape)."""
+    def run(stem, mode, drive, tag):
+        p = P(**{**NEUTRAL, "Vintage": 1, "Vintage_Mode": mode, "Vintage_Drive": lin(drive, 0, 18), "Vintage_Mix": 1.0})
+        n = f"t_v_{tag}"
+        rc, o, _ = run_script(n, [imp(stem), ins(stem, p), bounce(n + ".wav")])
+        need(rc, o, n)
+        a, _, _ = fetch(n + ".wav")
+        return tail(a)
+
+    def thd(y, f):
+        return dbv(math.sqrt(sum(goertzel(y, f * k) ** 2 for k in range(2, 7))) / goertzel(y, f))
+
+    tl = thd(run("sine60", 0, 12, "c60"), 60)
+    th = thd(run("sine2k", 0, 12, "c2k"), 2000)
+    check("vintage console: lows saturate far more than highs", tl > th + 10, f"60 Hz THD {tl:.1f} dB, 2 kHz THD {th:.1f} dB (-12 dBFS, 12 dB drive)")
+
+    y = run("sine1k_8", 1, 6, "tube")
+    h2, h3 = dbv(goertzel(y, 2000)), dbv(goertzel(y, 3000))
+    check("vintage tube: second harmonic beats the third", h2 > h3 + 6, f"H2 {h2:.1f} dBFS, H3 {h3:.1f} dBFS (-8 dBFS tone, 6 dB drive)")
+    dc = sum(y) / len(y)
+    check("vintage tube: no DC leak", abs(dc) < 1e-3, f"DC {dc:.1e}")
+
+    g1 = dbv(goertzel(run("sine1k_8", 2, 14, "t1k"), 1000)) - (-8.0)
+    g9 = dbv(goertzel(run("sine9k_8", 2, 14, "t9k"), 9000)) - (-8.0)
+    check("vintage tape: loud highs are compressed more than mids", g9 < g1 - 1.0, f"gain at 9 kHz {g9:+.2f} dB, at 1 kHz {g1:+.2f} dB (-8 dBFS, 14 dB drive)")
+
+    worst = 0.0
+    for mode, name in ((0, "console"), (1, "tube"), (2, "tape")):
+        a1 = dbv(goertzel(run("small1k", mode, 12, f"s1_{name}"), 1000))
+        a10 = dbv(goertzel(run("small10k", mode, 12, f"s10_{name}"), 10000))
+        worst = max(worst, abs(a10 - a1))
+    check("vintage: small signals stay flat in every voicing (no treble loss)", worst < 0.15, f"10 kHz vs 1 kHz at -50 dBFS, worst {worst:.3f} dB over 3 voicings")
+
+    (ra, rb, _), tref = ref_bounce("music")
+    p = P(**{**NEUTRAL, "Vintage": 1, "Vintage_Mode": 0, "Vintage_Drive": lin(0.5, 0, 18)})
+    rc, o, _ = run_script("t_v_lat", [imp("music"), ins("music", p), bounce("t_v_lat.wav")])
+    need(rc, o, "vintage latency")
+    a, _, _ = fetch("t_v_lat.wav")
+    lag = best_lag(ra, a)
+    check("vintage on: still aligned with the dry signal", lag == 0, f"lag {lag} samples")
+
+
 def t_perf():
     (ra, _, _), tref = ref_bounce("music")
     p = P(**{**NEUTRAL, "EQ": 1, "Glue": 1, "Tape": 1, "Mono_Bass": 1, "Limiter": 1, "LF_Gain": 0.6, "Tape_Drive": 0.3})
@@ -317,7 +360,7 @@ def t_perf():
 
 
 TESTS = dict(load=t_load, transparent=t_transparent, limiter=t_limiter, glue=t_glue, tape=t_tape, eq=t_eq,
-             monobass=t_monobass, state=t_state, bypass=t_bypass, perf=t_perf)
+             monobass=t_monobass, state=t_state, bypass=t_bypass, vintage=t_vintage, perf=t_perf)
 
 if __name__ == "__main__":
     names = sys.argv[1:] or list(TESTS)

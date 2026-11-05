@@ -1,6 +1,6 @@
 //! Grass Master: a classic mastering chain as a CLAP plugin.
-//! Trim and HPF, 4 band EQ, glue compressor with parallel mix, tape saturation,
-//! stereo width with mono bass, and a look ahead limiter with a multi reading meter.
+//! Trim and HPF, 4 band EQ, glue compressor with parallel mix, tape saturation, a vintage colour
+//! stage (console, tube, tape voicings), stereo width with mono bass, and a look ahead limiter with a multi reading meter.
 mod editor;
 
 use grama_dsp::eq::EqSettings;
@@ -9,6 +9,7 @@ use grama_dsp::input::InputSettings;
 use grama_dsp::limiter::LimiterSettings;
 use grama_dsp::stereo::StereoSettings;
 use grama_dsp::tape::TapeSettings;
+use grama_dsp::vintage::{VintageMode, VintageSettings};
 use grama_dsp::{Chain, ChainSettings, SharedMeters};
 use nih_plug::prelude::*;
 use std::num::NonZeroU32;
@@ -46,6 +47,29 @@ fn q_param(name: &str, default: f32) -> FloatParam {
     FloatParam::new(name, default, FloatRange::Skewed { min: 0.4, max: 4.0, factor: FloatRange::skew_factor(-1.0) })
         .with_smoother(SmoothingStyle::Linear(25.0))
         .with_value_to_string(formatters::v2s_f32_rounded(2))
+}
+
+/// The three voicings of the vintage stage.
+#[derive(Enum, Debug, PartialEq, Eq, Clone, Copy)]
+pub enum VintageVoice {
+    #[id = "console"]
+    #[name = "Console"]
+    Console,
+    #[id = "tube"]
+    #[name = "Tube"]
+    Tube,
+    #[id = "tape"]
+    #[name = "Tape"]
+    Tape,
+}
+impl From<VintageVoice> for VintageMode {
+    fn from(v: VintageVoice) -> Self {
+        match v {
+            VintageVoice::Console => VintageMode::Console,
+            VintageVoice::Tube => VintageMode::Tube,
+            VintageVoice::Tape => VintageMode::Tape,
+        }
+    }
 }
 
 #[derive(Params)]
@@ -113,6 +137,15 @@ pub struct GrassParams {
     pub t_bump: FloatParam,
     #[id = "t_mix"]
     pub t_mix: FloatParam,
+    // vintage
+    #[id = "vint_on"]
+    pub vint_on: BoolParam,
+    #[id = "vint_mode"]
+    pub vint_mode: EnumParam<VintageVoice>,
+    #[id = "vint_drive"]
+    pub vint_drive: FloatParam,
+    #[id = "vint_mix"]
+    pub vint_mix: FloatParam,
     // stereo
     #[id = "width"]
     pub width: FloatParam,
@@ -173,6 +206,10 @@ impl Default for GrassParams {
             t_tone: hz_param("Tape Tone", 16000.0, 3000.0, 20000.0),
             t_bump: db_param("Tape Bump", 0.0, 0.0, 4.0),
             t_mix: pct_param("Tape Mix", 1.0, 1.0),
+            vint_on: BoolParam::new("Vintage", false),
+            vint_mode: EnumParam::new("Vintage Mode", VintageVoice::Console),
+            vint_drive: db_param("Vintage Drive", 0.0, 0.0, 18.0),
+            vint_mix: pct_param("Vintage Mix", 1.0, 1.0),
 
             width: pct_param("Width", 1.0, 2.0),
             bm_on: BoolParam::new("Mono Bass", true),
@@ -245,6 +282,12 @@ impl GrassMaster {
                 tone_hz: f(&p.t_tone),
                 bump_db: f(&p.t_bump),
                 mix: f(&p.t_mix),
+            },
+            vintage: VintageSettings {
+                enabled: p.vint_on.value(),
+                mode: p.vint_mode.value().into(),
+                drive_db: f(&p.vint_drive),
+                mix: f(&p.vint_mix),
             },
             stereo: StereoSettings { width: f(&p.width), bass_mono_on: p.bm_on.value(), bass_mono_hz: f(&p.bm_hz) },
             limiter: LimiterSettings {

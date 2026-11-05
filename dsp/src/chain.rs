@@ -4,7 +4,9 @@ use crate::input::{InputSettings, InputStage};
 use crate::limiter::{Limiter, LimiterSettings};
 use crate::meter::{Meter, SharedMeters};
 use crate::stereo::{Stereo, StereoSettings};
-use crate::tape::{Tape, TapeSettings};
+use crate::colour::Colour;
+use crate::tape::TapeSettings;
+use crate::vintage::VintageSettings;
 use std::sync::Arc;
 
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
@@ -13,16 +15,17 @@ pub struct ChainSettings {
     pub eq: EqSettings,
     pub glue: GlueSettings,
     pub tape: TapeSettings,
+    pub vintage: VintageSettings,
     pub stereo: StereoSettings,
     pub limiter: LimiterSettings,
 }
 
-/// Signal flow: trim, HPF, EQ, glue compressor, tape, stereo, limiter, meters.
+/// Signal flow: trim, HPF, EQ, glue compressor, tape, vintage, stereo, limiter, meters.
 pub struct Chain {
     input: InputStage,
     eq: Eq,
     glue: Glue,
-    tape: Tape,
+    colour: Colour,
     stereo: Stereo,
     limiter: Limiter,
     meter: Meter,
@@ -34,20 +37,20 @@ impl Chain {
             input: InputStage::new(fs),
             eq: Eq::new(fs),
             glue: Glue::new(fs),
-            tape: Tape::new(fs),
+            colour: Colour::new(fs),
             stereo: Stereo::new(fs),
             limiter: Limiter::new(fs),
             meter: Meter::new(fs, shared),
         }
     }
     pub fn latency_samples(&self) -> usize {
-        self.limiter.latency_samples()
+        self.limiter.latency_samples() + Colour::latency_samples()
     }
     pub fn reset(&mut self) {
         self.input.reset();
         self.eq.reset();
         self.glue.reset();
-        self.tape.reset();
+        self.colour.reset();
         self.stereo.reset();
         self.limiter.reset();
         self.meter.reset();
@@ -56,7 +59,7 @@ impl Chain {
         self.input.set(&s.input);
         self.eq.set(&s.eq);
         self.glue.set(&s.glue);
-        self.tape.set(&s.tape);
+        self.colour.set(&s.tape, &s.vintage);
         self.stereo.set(&s.stereo);
         self.limiter.set(&s.limiter);
     }
@@ -68,7 +71,7 @@ impl Chain {
         let (l, r) = self.input.process(l, r);
         let (l, r) = self.eq.process(l, r);
         let (l, r) = self.glue.process(l, r);
-        let (l, r) = self.tape.process(l, r);
+        let (l, r) = self.colour.process(l, r);
         let (l, r) = self.stereo.process(l, r);
         let (l, r) = self.limiter.process(l, r);
         self.meter.process(l, r, self.glue.gain_reduction_db(), self.limiter.gain_reduction_db());
