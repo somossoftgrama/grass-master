@@ -1,3 +1,4 @@
+import os
 import json, subprocess, sys, time
 
 ACCT = os.environ["GM_GH_ACCOUNT"]

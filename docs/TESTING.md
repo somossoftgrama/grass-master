@@ -1,7 +1,9 @@
 # Testing Grass Master
 
-Every claim below was measured. Numbers come from the runs of 4 to 5 November 2026 on build `5787711`
-(Windows x64 `.clap`, SHA-256 `cef064443fda49ad3870da1dafb24b32455392c53b3d3aa085c3b7c7b3f1db0f`).
+Every claim below was measured. The bounce and editor numbers come from the runs of 4 to 5 November 2026
+on build `5787711`; the limiter and true peak numbers are from build `35bb15e` (Windows x64 `.clap`,
+SHA-256 `1d485f9f0d6d4d02d4c8d427ebc41187b18866f14ea35ea62969cc2dab1d4b60`), after which the 16 bounce
+checks were run again (16 of 16 passed).
 
 ## Layers
 
@@ -51,10 +53,56 @@ The ceiling itself is covered by the limiter test above.
 - Not tested: Shift for fine adjustment, keyboard focus, resizing, high DPI, closing and reopening the
   window many times, and two instances at once.
 
+## True peak (build `35bb15e`)
+
+The limiter used to look only at sample peaks. On a real mix (The Peacemakers, no master chain, peaks at
++2.4 dBFS going in) a -1 dB ceiling gave -0.55 dBTP, so 0.45 dB leaked between samples. The limiter now
+judges an 8x oversampled true peak (32 tap windowed sinc) and aims 0.05 dB under the ceiling. It costs
+16 samples of latency (112 at 48 kHz in total) and about 1.3 points of CPU (3.6 % of one core).
+
+| Measurement | Before | After |
+|---|---|---|
+| Peacemakers mix through the plugin, default settings, SoundCraft's own meter | -0.55 dBTP | -1.05 dBTP |
+| Same file measured with ffmpeg (EBU R128) | not measured | -1.0 dBTP |
+| Same file measured with a 16x scipy polyphase oversampler | not measured | -1.04 dBTP |
+| Sine at fs/4, 45 degrees (samples read -3 dB, waveform reaches 0 dB), -1 dB ceiling | 0 dBTP (passes untouched) | -1.05 dBTP |
+| 200 sine program material up to 17.5 kHz, +6/+9/+12 dB push, ceilings -0.3/-1/-2 dB (independent 16x, 64 tap reference) | not measured | 0.006 to 0.018 dB under the ceiling |
+
+Loudness cost on the Peacemakers file: 0.04 LU (-15.40 to -15.44 LUFS).
+
+Limits, stated plainly: white noise with energy right up to Nyquist hides peaks that no finite filter
+finds. A very fine reference (16x, 64 taps) still reads that signal 0.8 dB over the ceiling, and 128
+taps read it even higher. Real masters are band limited (an MP3 at 256 kbps stops near 20 kHz), and on
+band limited material the limiter is within 0.02 dB. The white noise test only prints this number.
+Re-encoding to MP3 adds its own overshoot: the same masters measure 0.2 to 0.6 dB above the WAV after
+a 256 kbps encode (-0.8, -0.7 and -0.4 dBTP for the three Peacemakers versions).
+
+## Against a reference master (The Peacemakers, 5 November 2026)
+
+Same mix, rendered with the original Ozone chain on one side and Grass Master in SoundCraft on the other.
+Tone is the long term spectrum in octave bands, level removed.
+
+| Version | LUFS | LRA | True peak (WAV) |
+|---|---|---|---|
+| Original chain (UADx Oxide, Pultec, LA-2A, Ozone 11 Maximizer) | -7.6 | 2.1 LU | +1.1 dBTP in the MP3 |
+| Grass Master, light | -12.5 | 2.8 LU | -1.05 |
+| Grass Master, medium | -9.7 | 2.3 LU | -1.04 |
+| Grass Master, loud | -7.8 | 1.4 LU | -1.04 |
+| Mix without master | -14.7 | 3.3 LU | +2.6 dBFS |
+
+The loud version's EQ was matched to the reference by measuring and correcting twice: every octave band
+from 20 Hz to 16 kHz ended within 0.9 dB. The first attempt, before matching, was 3 dB short in the sub
+and the top octave and 2.5 dB hot between 600 Hz and 5 kHz.
+
+What the numbers say about the limiter: at the same loudness the loud version is more squashed than the
+reference (crest 9.8 dB against 11.3, LRA 1.4 against 2.1). A slow release gives the crest back (11.5 dB)
+but costs 1.8 LU of loudness, and more push saturates near -8.1 LUFS. The Ozone Maximizer reaches -7.6
+while keeping the dynamics, so a program dependent release is the next thing to build. These are
+measurements; nobody has listened yet.
+
 ## Known gaps
 
-- True peak between samples: the limiter works on sample peaks. The meter reads true peak (4x
-  oversampled), but the limiter can still pass inter-sample peaks. Use a ceiling of -1 dB or lower.
+- True peak is an estimate for content up to Nyquist, see above.
 - SoundCraft classifies the plugin as an EQ and does not show the glue gain reduction in its own strip.
   The editor shows it.
 - No listening test against a reference master yet. Everything above is measurement.

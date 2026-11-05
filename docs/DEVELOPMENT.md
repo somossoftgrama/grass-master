@@ -15,6 +15,20 @@ side signal high passed for mono bass), look ahead limiter (2 ms lookahead plus 
 meters. Meters read the output and publish through a lock free bridge (`SharedMeters`) that the editor
 polls, so the editor costs nothing on the audio thread.
 
+## The limiter
+
+Gain is a moving average of a sliding minimum over `lookahead + 1` samples, so the gain is already down
+when the peak arrives. The peak it reads is the stereo linked true peak from `TruePeak` in
+`dsp/src/limiter.rs`: 8x oversampling, a 32 tap Hann windowed sinc, normalised to unity at DC. Phase 0 is
+the sample itself, so the sample peak is always covered. The detector needs 16 samples after the sample
+it judges (`TP_DELAY`), so the delay line is `lookahead + 16` and the reported latency follows it.
+It aims `TP_MARGIN_DB` (0.05 dB) under the ceiling, and a final clamp at the exact ceiling is a safety net
+that never engages in the tests.
+
+Tests use an independent measurer (16x, 64 taps, written separately in `dsp/tests/dsp.rs`) so the limiter
+is never graded by its own ruler. `dsp/examples/tp_probe.rs` prints how different reference resolutions
+read the same output.
+
 ## nih-plug patch (`patches/nih-plug-state-safety.patch`)
 
 nih-plug is fetched at the revision in `patches/NIH_PLUG_REV` and patched. CI does this, and the README
