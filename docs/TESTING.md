@@ -74,7 +74,7 @@ Limits, stated plainly: white noise with energy right up to Nyquist hides peaks 
 finds. A very fine reference (16x, 64 taps) still reads that signal 0.8 dB over the ceiling, and 128
 taps read it even higher. Real masters are band limited (an MP3 at 256 kbps stops near 20 kHz), and on
 band limited material the limiter is within 0.02 dB. The white noise test only prints this number.
-Re-encoding to MP3 adds its own overshoot: the same masters measure 0.2 to 0.6 dB above the WAV after
+Re-encoding to MP3 adds its own overshoot: the same masters measure 0.25 to 0.65 dB above the WAV after
 a 256 kbps encode (-0.8, -0.7 and -0.4 dBTP for the three Peacemakers versions).
 
 ## Against a reference master (The Peacemakers, 5 November 2026)
