@@ -1,0 +1,26 @@
+--- a/src/wrapper/clap/wrapper.rs
++++ b/src/wrapper/clap/wrapper.rs
+@@ -1826,6 +1826,10 @@
+         let task_posted = self.schedule_gui(Task::ParameterValuesChanged);
+         nih_debug_assert!(task_posted, "The task queue is full, dropping task...");
+ 
++        // GRAMA PATCH: tell the host that parameter values changed because of the state load, as
++        // the CLAP spec asks (clap-validator state-reproducibility checks require it).
++        let _ = self.schedule_gui(Task::RescanParamValues);
++
+         // TODO: Right now there's no way to know if loading the state changed the GUI's size. We
+         //       could keep track of the last known size and compare the GUI's current size against
+         //       that but that also seems brittle.
+@@ -3152,6 +3156,12 @@
+             return false;
+         }
+         let length = u64::from_le_bytes(length_bytes);
++        // GRAMA PATCH: never trust the length prefix of an untrusted state blob. A corrupt state
++        // used to request an absurd allocation and abort the whole host process.
++        if length > 16 * 1024 * 1024 {
++            nih_debug_assert_failure!("Refusing to load an implausibly large plugin state");
++            return false;
++        }
+ 
+         let mut read_buffer: Vec<u8> = Vec::with_capacity(length as usize);
+         if !read_stream(&*stream, read_buffer.spare_capacity_mut()) {
