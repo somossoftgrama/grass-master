@@ -31,9 +31,11 @@ Copy `grass-master.clap` to `%COMMONPROGRAMFILES%\CLAP` (all users) or
 
 ## Status
 
-Beta. The editor (egui, 960x540) is a working skeleton: sliders for every control and live meters.
-A knob based layout comes next. The standalone build (`--features standalone`) is for local
-screenshots only and is never part of the release.
+Beta. The editor (egui, 960x540) has a vintage layout: hand drawn knobs (drag, Shift for fine, wheel,
+double click to reset), LED toggles per module, VU needles for glue and limiter gain reduction, LCD
+readouts for LUFS (integrated, short term, momentary), true peak and RMS, LED ladders and a
+correlation bar. The standalone build (`--features standalone`) is for local screenshots only and is
+never part of the release.
 
 ## License
 
