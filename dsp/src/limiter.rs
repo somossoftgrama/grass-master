@@ -23,7 +23,7 @@ const TP_TAPS: usize = 32;
 /// Samples the detector needs after the sample it judges. Added to the latency.
 pub const TP_DELAY: usize = TP_TAPS / 2;
 /// The detector aims this far under the ceiling (dB).
-const TP_MARGIN_DB: f64 = 0.05;
+const TP_MARGIN_DB: f64 = 0.10;
 
 /// Estimates the true peak (the highest point of the reconstructed waveform) of the stereo pair
 /// that entered the detector `TP_DELAY` samples ago. Phase 0 is the sample itself, so the sample
