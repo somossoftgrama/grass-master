@@ -1,0 +1,327 @@
+//! Grass Master: a classic mastering chain as a CLAP plugin.
+//! Trim and HPF, 4 band EQ, glue compressor with parallel mix, tape saturation,
+//! stereo width with mono bass, and a look ahead limiter with a multi reading meter.
+use grama_dsp::eq::EqSettings;
+use grama_dsp::glue::GlueSettings;
+use grama_dsp::input::InputSettings;
+use grama_dsp::limiter::LimiterSettings;
+use grama_dsp::stereo::StereoSettings;
+use grama_dsp::tape::TapeSettings;
+use grama_dsp::{Chain, ChainSettings, SharedMeters};
+use nih_plug::prelude::*;
+use std::num::NonZeroU32;
+use std::sync::Arc;
+
+/// Parameters are re-read every this many samples (coefficients are rebuilt only when they change).
+const BLOCK: usize = 32;
+
+fn db_param(name: &str, default: f32, min: f32, max: f32) -> FloatParam {
+    FloatParam::new(name, default, FloatRange::Linear { min, max })
+        .with_unit(" dB")
+        .with_smoother(SmoothingStyle::Linear(25.0))
+        .with_step_size(0.1)
+}
+fn hz_param(name: &str, default: f32, min: f32, max: f32) -> FloatParam {
+    FloatParam::new(name, default, FloatRange::Skewed { min, max, factor: FloatRange::skew_factor(-1.5) })
+        .with_unit(" Hz")
+        .with_smoother(SmoothingStyle::Logarithmic(25.0))
+        .with_value_to_string(formatters::v2s_f32_rounded(0))
+}
+fn ms_param(name: &str, default: f32, min: f32, max: f32) -> FloatParam {
+    FloatParam::new(name, default, FloatRange::Skewed { min, max, factor: FloatRange::skew_factor(-1.5) })
+        .with_unit(" ms")
+        .with_smoother(SmoothingStyle::Linear(25.0))
+        .with_value_to_string(formatters::v2s_f32_rounded(1))
+}
+fn pct_param(name: &str, default: f32, max: f32) -> FloatParam {
+    FloatParam::new(name, default, FloatRange::Linear { min: 0.0, max })
+        .with_smoother(SmoothingStyle::Linear(25.0))
+        .with_unit(" %")
+        .with_value_to_string(formatters::v2s_f32_percentage(0))
+        .with_string_to_value(formatters::s2v_f32_percentage())
+}
+fn q_param(name: &str, default: f32) -> FloatParam {
+    FloatParam::new(name, default, FloatRange::Skewed { min: 0.4, max: 4.0, factor: FloatRange::skew_factor(-1.0) })
+        .with_smoother(SmoothingStyle::Linear(25.0))
+        .with_value_to_string(formatters::v2s_f32_rounded(2))
+}
+
+#[derive(Params)]
+pub struct GramaParams {
+    // input
+    #[id = "trim"]
+    pub trim: FloatParam,
+    #[id = "hpf_on"]
+    pub hpf_on: BoolParam,
+    #[id = "hpf_hz"]
+    pub hpf_hz: FloatParam,
+    // EQ
+    #[id = "eq_on"]
+    pub eq_on: BoolParam,
+    #[id = "lf_db"]
+    pub lf_db: FloatParam,
+    #[id = "lf_hz"]
+    pub lf_hz: FloatParam,
+    #[id = "lmf_db"]
+    pub lmf_db: FloatParam,
+    #[id = "lmf_hz"]
+    pub lmf_hz: FloatParam,
+    #[id = "lmf_q"]
+    pub lmf_q: FloatParam,
+    #[id = "hmf_db"]
+    pub hmf_db: FloatParam,
+    #[id = "hmf_hz"]
+    pub hmf_hz: FloatParam,
+    #[id = "hmf_q"]
+    pub hmf_q: FloatParam,
+    #[id = "hf_db"]
+    pub hf_db: FloatParam,
+    #[id = "hf_hz"]
+    pub hf_hz: FloatParam,
+    // glue compressor
+    #[id = "glue_on"]
+    pub glue_on: BoolParam,
+    #[id = "g_thr"]
+    pub g_thr: FloatParam,
+    #[id = "g_ratio"]
+    pub g_ratio: FloatParam,
+    #[id = "g_att"]
+    pub g_att: FloatParam,
+    #[id = "g_rel"]
+    pub g_rel: FloatParam,
+    #[id = "g_auto"]
+    pub g_auto: BoolParam,
+    #[id = "g_makeup"]
+    pub g_makeup: FloatParam,
+    #[id = "g_mix"]
+    pub g_mix: FloatParam,
+    #[id = "g_schp"]
+    pub g_schp: FloatParam,
+    // tape
+    #[id = "tape_on"]
+    pub tape_on: BoolParam,
+    #[id = "t_drive"]
+    pub t_drive: FloatParam,
+    #[id = "t_tone"]
+    pub t_tone: FloatParam,
+    #[id = "t_bump"]
+    pub t_bump: FloatParam,
+    #[id = "t_mix"]
+    pub t_mix: FloatParam,
+    // stereo
+    #[id = "width"]
+    pub width: FloatParam,
+    #[id = "bm_on"]
+    pub bm_on: BoolParam,
+    #[id = "bm_hz"]
+    pub bm_hz: FloatParam,
+    // limiter
+    #[id = "lim_on"]
+    pub lim_on: BoolParam,
+    #[id = "l_push"]
+    pub l_push: FloatParam,
+    #[id = "l_ceil"]
+    pub l_ceil: FloatParam,
+    #[id = "l_rel"]
+    pub l_rel: FloatParam,
+}
+
+impl Default for GramaParams {
+    fn default() -> Self {
+        Self {
+            trim: db_param("Input Trim", 0.0, -12.0, 12.0),
+            hpf_on: BoolParam::new("Bass Cut", false),
+            hpf_hz: hz_param("Bass Cut Freq", 30.0, 10.0, 150.0),
+
+            eq_on: BoolParam::new("EQ", true),
+            lf_db: db_param("LF Gain", 0.0, -12.0, 12.0),
+            lf_hz: hz_param("LF Freq", 80.0, 30.0, 300.0),
+            lmf_db: db_param("LMF Gain", 0.0, -12.0, 12.0),
+            lmf_hz: hz_param("LMF Freq", 500.0, 150.0, 2000.0),
+            lmf_q: q_param("LMF Q", 1.0),
+            hmf_db: db_param("HMF Gain", 0.0, -12.0, 12.0),
+            hmf_hz: hz_param("HMF Freq", 3000.0, 1000.0, 8000.0),
+            hmf_q: q_param("HMF Q", 1.0),
+            hf_db: db_param("HF Gain", 0.0, -12.0, 12.0),
+            hf_hz: hz_param("HF Freq", 10000.0, 3000.0, 16000.0),
+
+            glue_on: BoolParam::new("Glue", true),
+            g_thr: db_param("Glue Threshold", -8.0, -40.0, 0.0),
+            g_ratio: FloatParam::new(
+                "Glue Ratio",
+                2.0,
+                FloatRange::Skewed { min: 1.5, max: 10.0, factor: FloatRange::skew_factor(-1.0) },
+            )
+            .with_smoother(SmoothingStyle::Linear(25.0))
+            .with_value_to_string(formatters::v2s_f32_rounded(1))
+            .with_unit(" :1"),
+            g_att: ms_param("Glue Attack", 10.0, 0.1, 30.0),
+            g_rel: ms_param("Glue Release", 300.0, 30.0, 1200.0),
+            g_auto: BoolParam::new("Glue Auto Release", false),
+            g_makeup: db_param("Glue Makeup", 0.0, 0.0, 12.0),
+            g_mix: pct_param("Glue Mix", 1.0, 1.0),
+            g_schp: hz_param("Glue Sidechain HPF", 90.0, 20.0, 300.0),
+
+            tape_on: BoolParam::new("Tape", true),
+            t_drive: db_param("Tape Drive", 0.0, 0.0, 18.0),
+            t_tone: hz_param("Tape Tone", 16000.0, 3000.0, 20000.0),
+            t_bump: db_param("Tape Bump", 0.0, 0.0, 4.0),
+            t_mix: pct_param("Tape Mix", 1.0, 1.0),
+
+            width: pct_param("Width", 1.0, 2.0),
+            bm_on: BoolParam::new("Mono Bass", true),
+            bm_hz: hz_param("Mono Bass Freq", 120.0, 40.0, 300.0),
+
+            lim_on: BoolParam::new("Limiter", true),
+            l_push: db_param("Limiter Push", 0.0, 0.0, 18.0),
+            l_ceil: db_param("Ceiling", -1.0, -12.0, 0.0),
+            l_rel: ms_param("Limiter Release", 120.0, 10.0, 1000.0),
+        }
+    }
+}
+
+pub struct GramaMaster {
+    params: Arc<GramaParams>,
+    chain: Chain,
+    meters: Arc<SharedMeters>,
+}
+
+impl Default for GramaMaster {
+    fn default() -> Self {
+        let meters = SharedMeters::new();
+        Self { params: Arc::new(GramaParams::default()), chain: Chain::new(48000.0, meters.clone()), meters }
+    }
+}
+
+impl GramaMaster {
+    /// Read the (smoothed) parameters for the next `steps` samples.
+    fn settings(&self, steps: u32) -> ChainSettings {
+        let p = &self.params;
+        let f = |x: &FloatParam| x.smoothed.next_step(steps) as f64;
+        ChainSettings {
+            input: InputSettings { trim_db: f(&p.trim), hpf_on: p.hpf_on.value(), hpf_hz: f(&p.hpf_hz) },
+            eq: EqSettings {
+                enabled: p.eq_on.value(),
+                lf_db: f(&p.lf_db),
+                lf_hz: f(&p.lf_hz),
+                lmf_db: f(&p.lmf_db),
+                lmf_hz: f(&p.lmf_hz),
+                lmf_q: f(&p.lmf_q),
+                hmf_db: f(&p.hmf_db),
+                hmf_hz: f(&p.hmf_hz),
+                hmf_q: f(&p.hmf_q),
+                hf_db: f(&p.hf_db),
+                hf_hz: f(&p.hf_hz),
+            },
+            glue: GlueSettings {
+                enabled: p.glue_on.value(),
+                threshold_db: f(&p.g_thr),
+                ratio: f(&p.g_ratio),
+                attack_ms: f(&p.g_att),
+                release_ms: f(&p.g_rel),
+                auto_release: p.g_auto.value(),
+                makeup_db: f(&p.g_makeup),
+                mix: f(&p.g_mix),
+                sc_hpf_hz: f(&p.g_schp),
+            },
+            tape: TapeSettings {
+                enabled: p.tape_on.value(),
+                drive_db: f(&p.t_drive),
+                tone_hz: f(&p.t_tone),
+                bump_db: f(&p.t_bump),
+                mix: f(&p.t_mix),
+            },
+            stereo: StereoSettings { width: f(&p.width), bass_mono_on: p.bm_on.value(), bass_mono_hz: f(&p.bm_hz) },
+            limiter: LimiterSettings {
+                enabled: p.lim_on.value(),
+                push_db: f(&p.l_push),
+                ceiling_db: f(&p.l_ceil),
+                release_ms: f(&p.l_rel),
+            },
+        }
+    }
+}
+
+impl Plugin for GramaMaster {
+    const NAME: &'static str = "Grass Master";
+    const VENDOR: &'static str = "Softgrama";
+    const URL: &'static str = "https://softgrama.com";
+    const EMAIL: &'static str = "rafael@softgrama.com";
+    const VERSION: &'static str = env!("CARGO_PKG_VERSION");
+
+    const AUDIO_IO_LAYOUTS: &'static [AudioIOLayout] = &[AudioIOLayout {
+        main_input_channels: NonZeroU32::new(2),
+        main_output_channels: NonZeroU32::new(2),
+        ..AudioIOLayout::const_default()
+    }];
+    const MIDI_INPUT: MidiConfig = MidiConfig::None;
+    const MIDI_OUTPUT: MidiConfig = MidiConfig::None;
+
+    type SysExMessage = ();
+    type BackgroundTask = ();
+
+    fn params(&self) -> Arc<dyn Params> {
+        self.params.clone()
+    }
+
+    fn initialize(
+        &mut self,
+        _layout: &AudioIOLayout,
+        buffer_config: &BufferConfig,
+        context: &mut impl InitContext<Self>,
+    ) -> bool {
+        self.chain = Chain::new(buffer_config.sample_rate as f64, self.meters.clone());
+        context.set_latency_samples(self.chain.latency_samples() as u32);
+        true
+    }
+
+    fn reset(&mut self) {
+        self.chain.reset();
+    }
+
+    fn process(
+        &mut self,
+        buffer: &mut Buffer,
+        _aux: &mut AuxiliaryBuffers,
+        _context: &mut impl ProcessContext<Self>,
+    ) -> ProcessStatus {
+        let n = buffer.samples();
+        let ch = buffer.as_slice();
+        if ch.len() < 2 {
+            return ProcessStatus::Normal;
+        }
+        let (a, b) = ch.split_at_mut(1);
+        let (l, r) = (&mut a[0], &mut b[0]);
+        let mut i = 0;
+        while i < n {
+            let end = (i + BLOCK).min(n);
+            let s = self.settings((end - i) as u32);
+            self.chain.set(&s);
+            for k in i..end {
+                let (ol, or) = self.chain.process(l[k] as f64, r[k] as f64);
+                l[k] = ol as f32;
+                r[k] = or as f32;
+            }
+            i = end;
+        }
+        ProcessStatus::Normal
+    }
+}
+
+impl ClapPlugin for GramaMaster {
+    const CLAP_ID: &'static str = "com.softgrama.grass-master";
+    const CLAP_DESCRIPTION: Option<&'static str> =
+        Some("Classic mastering chain: EQ, glue compressor, tape, stereo, limiter and meters");
+    const CLAP_MANUAL_URL: Option<&'static str> = Some(Self::URL);
+    const CLAP_SUPPORT_URL: Option<&'static str> = None;
+    const CLAP_FEATURES: &'static [ClapFeature] = &[
+        ClapFeature::AudioEffect,
+        ClapFeature::Stereo,
+        ClapFeature::Mastering,
+        ClapFeature::Equalizer,
+        ClapFeature::Compressor,
+        ClapFeature::Limiter,
+    ];
+}
+
+nih_export_clap!(GramaMaster);
