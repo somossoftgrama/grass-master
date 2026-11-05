@@ -11,7 +11,28 @@
          // TODO: Right now there's no way to know if loading the state changed the GUI's size. We
          //       could keep track of the last known size and compare the GUI's current size against
          //       that but that also seems brittle.
-@@ -3152,6 +3156,12 @@
+@@ -2819,14 +2823,15 @@
+     }
+ 
+     unsafe extern "C" fn ext_gui_show(_plugin: *const clap_plugin) -> bool {
+-        // TODO: Does this get used? Is this only for the free-standing window extension? (which we
+-        //       don't implement) This wouldn't make any sense for embedded editors.
+-        false
++        // GRASS PATCH: embedded editors are already visible after `set_parent()`. Some hosts
++        // (SoundCraft) treat a `false` here as a failure to show the editor and refuse to open it,
++        // so report success.
++        true
+     }
+ 
+     unsafe extern "C" fn ext_gui_hide(_plugin: *const clap_plugin) -> bool {
+-        // TODO: Same as the above
+-        false
++        // GRASS PATCH: see `ext_gui_show()`.
++        true
+     }
+ 
+     unsafe extern "C" fn ext_latency_get(plugin: *const clap_plugin) -> u32 {
+@@ -3152,6 +3157,12 @@
              return false;
          }
          let length = u64::from_le_bytes(length_bytes);
