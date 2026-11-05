@@ -1,0 +1,13 @@
+[package]
+name = "grass-master"
+version = "0.1.0"
+edition = "2021"
+license = "MIT"
+description = "Grass Master: classic mastering chain CLAP plugin"
+
+[lib]
+crate-type = ["cdylib", "lib"]
+
+[dependencies]
+grama-dsp = { path = "../dsp" }
+nih_plug = { path = "../vendor/nih-plug", default-features = false }
