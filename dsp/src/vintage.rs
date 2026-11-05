@@ -42,7 +42,7 @@ fn shape(u: f64, b: f64) -> f64 {
 
 const XOVER_HZ: f64 = 180.0;
 const TUBE_HP_HZ: f64 = 60.0;
-const DC_HZ: f64 = 5.0;
+const DC_HZ: f64 = 2.0;
 
 pub struct Vintage {
     fs: f64,

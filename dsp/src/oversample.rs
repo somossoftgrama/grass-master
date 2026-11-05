@@ -7,7 +7,7 @@
 use std::f64::consts::PI;
 
 /// Taps of the half band filter (odd). Group delay is `(OS_TAPS - 1) / 2` samples at 2x.
-pub const OS_TAPS: usize = 47;
+pub const OS_TAPS: usize = 79;
 /// Latency of one up plus one down pass, in samples at the base rate.
 pub const OS_LATENCY: usize = OS_TAPS / 2;
 
@@ -40,12 +40,13 @@ fn design() -> ([f64; OS_TAPS], Vec<usize>) {
     (h, nz)
 }
 
-const L: usize = 24; // history length of each ring: x[n] .. x[n-23]
-const PAIRS: usize = 12; // odd offset taps come in 12 symmetric pairs
+const C: usize = OS_TAPS / 2; // centre tap index (39), odd
+const L: usize = C + 1; // history length of each ring: x[n] .. x[n-C]
+const PAIRS: usize = L / 2; // odd offset taps come in symmetric pairs
 
 /// One channel: `up` turns a sample into two, `down` turns two back into one.
 ///
-/// Polyphase and symmetric: about 25 multiplications per sample instead of the 75 of a direct form.
+/// Polyphase and symmetric: about 41 multiplications per sample instead of the 120 of a direct form.
 /// Half the taps of a half band filter are zero and the rest mirror each other.
 #[derive(Clone)]
 pub struct Os2 {
@@ -96,7 +97,7 @@ impl Os2 {
         self.ux[self.uw] = x;
         self.ux[self.uw + L] = x;
         let a = 2.0 * self.pairs(&self.ux, self.uw);
-        let b = 2.0 * self.centre * self.ux[self.uw + L - 11];
+        let b = 2.0 * self.centre * self.ux[self.uw + L - (C - 1) / 2];
         (a, b)
     }
 
@@ -108,7 +109,7 @@ impl Os2 {
         self.da[self.dw + L] = a;
         self.db[self.dw] = b;
         self.db[self.dw + L] = b;
-        self.pairs(&self.da, self.dw) + self.centre * self.db[self.dw + L - 12]
+        self.pairs(&self.da, self.dw) + self.centre * self.db[self.dw + L - (C + 1) / 2]
     }
 }
 

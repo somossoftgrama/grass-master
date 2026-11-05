@@ -49,7 +49,7 @@ fn thd_db(y: &[f64], f: f64) -> f64 {
 #[test]
 fn oversampler_is_a_pure_delay_and_flat() {
     // identity through up and down: x delayed by exactly OS_LATENCY samples, flat to 16 kHz
-    for f in [100.0, 1000.0, 8000.0, 12000.0, 16000.0] {
+    for f in [100.0, 1000.0, 8000.0, 12000.0, 16000.0, 19000.0] {
         let x = sine(f, 0.5, 96_000);
         let mut os = Os2::new();
         let y: Vec<f64> = x.iter().map(|v| { let (a, b) = os.up(*v); os.down(a, b) }).collect();

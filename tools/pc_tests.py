@@ -17,9 +17,9 @@ CLI = r'"C:\Program Files\SoundCraft\soundcraft-cli.exe"'
 PLUGIN = "clap:com.softgrama.grass-master"
 FS = 48000
 
-# --- parameter ids by name (from the Linux probe, ids are hashes of the stable param ids) ---
+# --- parameter ids by name (tools/params.txt, from the Linux probe: PARAMDUMP=1 sc-probe <dir>; ids are hashes of the stable param ids) ---
 IDS = {}
-for line in open(os.path.join(SCR, "params.txt")):
+for line in open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "params.txt")):
     _, rest = line.strip().split(" ", 1)
     pid, name = rest.split("|")[:2]
     IDS[name] = pid
@@ -342,13 +342,31 @@ def t_vintage():
         worst = max(worst, abs(a10 - a1))
     check("vintage: small signals stay flat in every voicing (no treble loss)", worst < 0.15, f"10 kHz vs 1 kHz at -50 dBFS, worst {worst:.3f} dB over 3 voicings")
 
+    # latency, measured where the stage cannot distort: mix 0 (only the oversampler is in the path) and
+    # a quiet signal (the curves are linear). Cross correlation on loud, saturated music is biased by the
+    # distortion itself, so it is not a valid latency test.
     (ra, rb, _), tref = ref_bounce("music")
-    p = P(**{**NEUTRAL, "Vintage": 1, "Vintage_Mode": 0, "Vintage_Drive": lin(0.5, 0, 18)})
-    rc, o, _ = run_script("t_v_lat", [imp("music"), ins("music", p), bounce("t_v_lat.wav")])
-    need(rc, o, "vintage latency")
-    a, _, _ = fetch("t_v_lat.wav")
+    p = P(**{**NEUTRAL, "Vintage": 1, "Vintage_Mode": 0, "Vintage_Drive": lin(12, 0, 18), "Vintage_Mix": 0.0})
+    rc, o, _ = run_script("t_v_lat0", [imp("music"), ins("music", p), bounce("t_v_lat0.wav")])
+    need(rc, o, "vintage latency mix 0")
+    a, _, _ = fetch("t_v_lat0.wav")
     lag = best_lag(ra, a)
-    check("vintage on: still aligned with the dry signal", lag == 0, f"lag {lag} samples")
+    n = min(len(ra), len(a))
+    rel = dbv(math.sqrt(sum((a[i] - ra[i]) ** 2 for i in range(0, n, 3)) / len(range(0, n, 3))) / rms(ra))
+    check("vintage on, mix 0: aligned with the dry signal and passes it unchanged", lag == 0 and rel < -55, f"lag {lag} samples, difference {rel:.0f} dB relative to the signal (oversampler band edge)")
+
+    quiet = {**NEUTRAL, "Input_Trim": 0.0}   # -12 dB trim (the minimum), then the stage at a hair over its threshold
+    rc, o, _ = run_script("t_v_q_ref", [imp("music"), ins("music", P(**quiet)), bounce("t_v_q_ref.wav")])
+    need(rc, o, "quiet reference")
+    qa, _, _ = fetch("t_v_q_ref.wav")
+    rc, o, _ = run_script("t_v_q", [imp("music"), ins("music", P(**{**quiet, "Vintage": 1, "Vintage_Mode": 1, "Vintage_Drive": lin(0.1, 0, 18)})), bounce("t_v_q.wav")])
+    need(rc, o, "quiet vintage")
+    qb, _, _ = fetch("t_v_q.wav")
+    # first difference: look above the bass, where the 2 Hz DC blocker has no phase to speak of
+    da = [qa[i] - qa[i - 1] for i in range(1, len(qa))]
+    db_ = [qb[i] - qb[i - 1] for i in range(1, len(qb))]
+    lag = best_lag(da, db_)
+    check("vintage on, quiet music: still aligned with the dry signal (above the bass)", lag == 0, f"lag {lag} samples")
 
 
 def t_perf():
