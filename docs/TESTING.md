@@ -23,7 +23,7 @@ Test audio: a 20 s deterministic mix (kick, bass, chords, hats, peak -0.5 dBFS) 
 | Check | Result |
 |---|---|
 | SoundCraft scans and finds the plugin | found |
-| Latency (plugin reports 112 samples at 48 kHz) | output aligned with the dry signal, lag 0 |
+| Latency (plugin reports 151 samples at 48 kHz) | output aligned with the dry signal, lag 0 |
 | Neutral settings are transparent | max difference 0.0 (bit exact) |
 | Limiter, +12 dB push, ceiling -1 dB | peak -1.000 dBFS, 0.02 % of samples on the ceiling (gain riding, not clipping) |
 | Limiter makes material louder | RMS -8.2 dBFS against -15.2 dry |
@@ -42,7 +42,7 @@ The ceiling itself is covered by the limiter test above.
 
 ## Editor tests inside SoundCraft on Windows
 
-- The editor opens in a native window of about 975 x 535 and renders completely (no black areas, no
+- The editor opens in a native window of about 960 x 680 and renders completely (no black areas, no
   clipped text). Meters show real values while audio plays.
 - Mouse, verified by reading the session parameters (not by looking at the picture):
   drag moved TRIM from 0.0 to +4.5 dB, the wheel raised LF GAIN to +2.0 dB, clicks toggled BASS CUT,
@@ -57,7 +57,7 @@ The ceiling itself is covered by the limiter test above.
 
 The limiter used to look only at sample peaks. On a real mix (The Peacemakers, no master chain, peaks at
 +2.4 dBFS going in) a -1 dB ceiling gave -0.55 dBTP, so 0.45 dB leaked between samples. The limiter now
-judges an 8x oversampled true peak (32 tap windowed sinc) and aims 0.05 dB under the ceiling. It costs
+judges an 8x oversampled true peak (32 tap windowed sinc) and aims 0.10 dB under the ceiling (margin raised from 0.05 in the Vintage build). It costs
 16 samples of latency (112 at 48 kHz in total) and about 1.3 points of CPU (3.6 % of one core).
 
 | Measurement | Before | After |
@@ -131,3 +131,22 @@ process started over SSH cannot reach the desktop: one runs `tools/windows/launc
   did not move and the first mouse test failed for that reason, not because of the plugin.
 - Never run a test display on `:99` if a remote desktop service owns it.
 - Do not use `pkill -f` inside a script: it matches its own shell.
+
+## Vintage stage (build `118c5ca`)
+
+Bounce tests on Windows, 7 of 7 (23 of 23 for the whole bench):
+
+| Test | Result |
+|---|---|
+| Console: lows saturate more than highs | 60 Hz THD -19.0 dB, 2 kHz THD -37.9 dB (12 dB drive) |
+| Tube: second harmonic beats the third | H2 -27.9 dBFS, H3 -38.6 dBFS; DC 2.8e-09 |
+| Tape: loud highs compress more than mids | -11.75 dB at 9 kHz, -5.02 dB at 1 kHz (14 dB drive) |
+| Small signals stay flat in all voicings | 10 kHz vs 1 kHz at -50 dBFS, worst 0.001 dB |
+| Vintage on, mix 0 | lag 0, difference -60 dB (filter ripple) |
+| Vintage on, quiet music | lag 0 above the bass |
+
+The bench reads `tools/params.txt` (regenerate with `PARAMDUMP=1 sc-probe <dir>` after adding parameters).
+The editor window only draws its first frame after the first mouse event in SoundCraft on Windows.
+
+Listening test (Peacemakers, strong preset, all at -7.7 LUFS): tone stays within 0.7 dB per band of Ozone
+for Console and Tape. Tube adds 2.2 dB at 20 to 40 Hz (known, to be tuned).
