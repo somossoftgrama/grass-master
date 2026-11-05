@@ -1,0 +1,72 @@
+name: build
+
+on:
+  push:
+    branches: [main]
+    tags: ["v*"]
+  pull_request:
+  workflow_dispatch:
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  build:
+    name: ${{ matrix.name }}
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: windows-x64
+            os: windows-latest
+            lib: grass_master.dll
+          - name: linux-x64
+            os: ubuntu-latest
+            lib: libgrass_master.so
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Fetch nih-plug at the pinned revision and apply our patch
+        shell: bash
+        run: |
+          REV=$(cat patches/NIH_PLUG_REV)
+          mkdir -p vendor
+          git clone https://github.com/robbert-vdh/nih-plug.git vendor/nih-plug
+          git -C vendor/nih-plug checkout "$REV"
+          rm -rf vendor/nih-plug/.git
+          patch -p1 -d vendor/nih-plug < patches/nih-plug-state-safety.patch
+
+      - uses: dtolnay/rust-toolchain@stable
+
+      - uses: Swatinem/rust-cache@v2
+
+      - name: Linux build dependencies
+        if: runner.os == 'Linux'
+        run: sudo apt-get update && sudo apt-get install -y libx11-dev libxcb1-dev
+
+      - name: DSP tests
+        run: cargo test -p grama-dsp --release
+
+      - name: Build the CLAP plugin
+        run: cargo build -p grass-master --release
+
+      - name: Package
+        shell: bash
+        run: |
+          mkdir -p dist
+          cp "target/release/${{ matrix.lib }}" dist/grass-master.clap
+          (cd dist && sha256sum grass-master.clap | tee grass-master.clap.sha256)
+
+      - name: Install clap-validator
+        run: cargo install --git https://github.com/free-audio/clap-validator --locked clap-validator
+
+      - name: Validate with clap-validator
+        shell: bash
+        run: clap-validator validate dist/grass-master.clap
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: grass-master-${{ matrix.name }}
+          path: dist/*
+          if-no-files-found: error
