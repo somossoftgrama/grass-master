@@ -1,0 +1,38 @@
+# Grass Master
+
+A classic mastering chain as a CLAP plugin, built for indie, blues and rock and roll records that
+should not sound ultra polished. Light on CPU and predictable.
+
+Signal flow: input trim and bass cut, 4 band EQ, glue compressor with parallel mix, tape saturation,
+stereo width with mono bass, look ahead limiter with ceiling, and meters (sample peak, true peak,
+RMS, LUFS momentary / short term / integrated, correlation, gain reduction).
+
+- Format: CLAP (stereo effect). No VST3, so no GPL licensing issues.
+- Latency: 2 ms, reported to the host (the limiter look ahead). Everything else is zero latency.
+- Tested: DSP unit tests (`cargo test -p grama-dsp`) and `clap-validator` on Windows and Linux in CI.
+
+## Build
+
+CI does everything: see `.github/workflows/build.yml`. Locally:
+
+    mkdir -p vendor && git clone https://github.com/robbert-vdh/nih-plug.git vendor/nih-plug
+    git -C vendor/nih-plug checkout $(cat patches/NIH_PLUG_REV) && rm -rf vendor/nih-plug/.git
+    patch -p1 -d vendor/nih-plug < patches/nih-plug-state-safety.patch
+    cargo build -p grass-master --release
+
+The patch makes nih-plug refuse absurd state sizes (a corrupt state could abort the host) and
+tells the host to rescan parameters after a state load, as the CLAP spec asks.
+
+## Install
+
+Copy `grass-master.clap` to `%COMMONPROGRAMFILES%\CLAP` (all users) or
+`%LOCALAPPDATA%\Programs\Common\CLAP` (current user), then rescan plugins in your host.
+
+## Status
+
+Beta. No custom GUI yet: controls appear in the host's generic parameter UI and the meters are not
+visible until the editor is built.
+
+## License
+
+MIT. Built with [nih-plug](https://github.com/robbert-vdh/nih-plug) (ISC).
