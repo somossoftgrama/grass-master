@@ -36,6 +36,14 @@ fn ms_param(name: &str, default: f32, min: f32, max: f32) -> FloatParam {
         .with_smoother(SmoothingStyle::Linear(25.0))
         .with_value_to_string(formatters::v2s_f32_rounded(1))
 }
+/// A knob with fixed positions (an SSL style switch). The host sees an integer index.
+fn stop_param(name: &str, default: i32, labels: &'static [&'static str]) -> IntParam {
+    IntParam::new(name, default, IntRange::Linear { min: 0, max: labels.len() as i32 - 1 })
+        .with_value_to_string(Arc::new(move |v| labels[(v.max(0) as usize).min(labels.len() - 1)].to_string()))
+}
+fn stop(p: &IntParam, max: usize) -> usize {
+    (p.value().max(0) as usize).min(max)
+}
 fn pct_param(name: &str, default: f32, max: f32) -> FloatParam {
     FloatParam::new(name, default, FloatRange::Linear { min: 0.0, max })
         .with_smoother(SmoothingStyle::Linear(25.0))
@@ -113,11 +121,11 @@ pub struct GrassParams {
     #[id = "g_thr"]
     pub g_thr: FloatParam,
     #[id = "g_ratio"]
-    pub g_ratio: FloatParam,
+    pub g_ratio: IntParam,
     #[id = "g_att"]
-    pub g_att: FloatParam,
+    pub g_att: IntParam,
     #[id = "g_rel"]
-    pub g_rel: FloatParam,
+    pub g_rel: IntParam,
     #[id = "g_auto"]
     pub g_auto: BoolParam,
     #[id = "g_makeup"]
@@ -185,21 +193,14 @@ impl Default for GrassParams {
             hf_hz: hz_param("HF Freq", 10000.0, 3000.0, 16000.0),
 
             glue_on: BoolParam::new("Glue", true),
-            g_thr: db_param("Glue Threshold", -8.0, -40.0, 0.0),
-            g_ratio: FloatParam::new(
-                "Glue Ratio",
-                2.0,
-                FloatRange::Skewed { min: 1.5, max: 10.0, factor: FloatRange::skew_factor(-1.0) },
-            )
-            .with_smoother(SmoothingStyle::Linear(25.0))
-            .with_value_to_string(formatters::v2s_f32_rounded(1))
-            .with_unit(" :1"),
-            g_att: ms_param("Glue Attack", 10.0, 0.1, 30.0),
-            g_rel: ms_param("Glue Release", 300.0, 30.0, 1200.0),
+            g_thr: db_param("Glue Threshold", 10.0, -20.0, 20.0),
+            g_ratio: stop_param("Glue Ratio", 0, &["2:1", "4:1", "10:1"]),
+            g_att: stop_param("Glue Attack", 4, &["0.1 ms", "0.3 ms", "1 ms", "3 ms", "10 ms", "30 ms"]),
+            g_rel: stop_param("Glue Release", 1, &["0.1 s", "0.3 s", "0.6 s", "1.2 s"]),
             g_auto: BoolParam::new("Glue Auto Release", false),
-            g_makeup: db_param("Glue Makeup", 0.0, 0.0, 12.0),
+            g_makeup: db_param("Glue Makeup", 0.0, 0.0, 20.0),
             g_mix: pct_param("Glue Mix", 1.0, 1.0),
-            g_schp: hz_param("Glue Sidechain HPF", 90.0, 20.0, 300.0),
+            g_schp: hz_param("Glue Sidechain HPF", 20.0, 20.0, 300.0).with_value_to_string(Arc::new(|v| if v <= 20.5 { "Off".to_string() } else { format!("{v:.0}") })),
 
             tape_on: BoolParam::new("Tape", true),
             t_drive: db_param("Tape Drive", 0.0, 0.0, 18.0),
@@ -268,9 +269,9 @@ impl GrassMaster {
             glue: GlueSettings {
                 enabled: p.glue_on.value(),
                 threshold_db: f(&p.g_thr),
-                ratio: f(&p.g_ratio),
-                attack_ms: f(&p.g_att),
-                release_ms: f(&p.g_rel),
+                ratio: grama_dsp::glue::RATIOS[stop(&p.g_ratio, 2)],
+                attack_ms: grama_dsp::glue::ATTACKS_MS[stop(&p.g_att, 5)],
+                release_ms: grama_dsp::glue::RELEASES_MS[stop(&p.g_rel, 3)],
                 auto_release: p.g_auto.value(),
                 makeup_db: f(&p.g_makeup),
                 mix: f(&p.g_mix),

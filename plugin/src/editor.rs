@@ -91,10 +91,23 @@ fn knob<P: Param>(ui: &egui::Ui, setter: &ParamSetter, p: &P, label: &str, cell:
     if resp.drag_started() {
         setter.begin_set_parameter(p);
     }
+    let steps = p.step_count().filter(|n| *n > 0);
     if resp.dragged() {
         let dy = -resp.drag_delta().y;
-        let n = (cur + dy * if fine { 0.0008 } else { 0.0055 }).clamp(0.0, 1.0);
-        setter.set_parameter_normalized(p, n);
+        if let Some(n) = steps {
+            // Switch style knob: 24 px of drag per position, remainder kept between frames.
+            let key = id.with("acc");
+            let mut acc = ui.memory_mut(|m| *m.data.get_temp_mut_or_default::<f32>(key)) + dy / 24.0;
+            let whole = acc.trunc();
+            acc -= whole;
+            ui.memory_mut(|m| m.data.insert_temp(key, acc));
+            if whole != 0.0 {
+                setter.set_parameter_normalized(p, (cur + whole / n as f32).clamp(0.0, 1.0));
+            }
+        } else {
+            let n = (cur + dy * if fine { 0.0008 } else { 0.0055 }).clamp(0.0, 1.0);
+            setter.set_parameter_normalized(p, n);
+        }
     }
     if resp.drag_stopped() {
         setter.end_set_parameter(p);
@@ -107,7 +120,10 @@ fn knob<P: Param>(ui: &egui::Ui, setter: &ParamSetter, p: &P, label: &str, cell:
     if resp.hovered() {
         let sc = ui.input(|i| i.raw_scroll_delta.y);
         if sc != 0.0 {
-            let step = if fine { 0.004 } else { 0.02 };
+            let step = match steps {
+                Some(n) => 1.0 / n as f32,
+                None => if fine { 0.004 } else { 0.02 },
+            };
             setter.begin_set_parameter(p);
             setter.set_parameter_normalized(p, (cur + sc.signum() * step).clamp(0.0, 1.0));
             setter.end_set_parameter(p);

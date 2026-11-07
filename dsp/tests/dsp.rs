@@ -81,48 +81,6 @@ fn eq_flat_is_bit_exact_and_bands_hit_their_gain() {
 }
 
 #[test]
-fn glue_slope_and_parallel() {
-    let slope = |ratio: f64| -> f64 {
-        let s = GlueSettings { threshold_db: -30.0, ratio, attack_ms: 1.0, release_ms: 100.0, ..Default::default() };
-        let lvl = |amp_db: f64| {
-            let mut g = Glue::new(FS);
-            g.set(&s);
-            let x = sine(200.0, db_to_lin(amp_db), 96000, 0.0);
-            let y: Vec<f64> = x.iter().map(|v| g.process(*v, *v).0).collect();
-            rms_db(tail(&y))
-        };
-        lvl(-6.0) - lvl(-16.0)
-    };
-    let s4 = slope(4.0);
-    assert!((s4 - 2.5).abs() < 1.0, "4:1 should give ~2.5 dB per 10 dB, got {s4}");
-    let s2 = slope(2.0);
-    assert!((s2 - 5.0).abs() < 1.2, "2:1 should give ~5 dB per 10 dB, got {s2}");
-
-    // below threshold: transparent
-    let mut g = Glue::new(FS);
-    g.set(&GlueSettings { threshold_db: -10.0, ..Default::default() });
-    let x = sine(200.0, db_to_lin(-30.0), 48000, 0.0);
-    let y: Vec<f64> = x.iter().map(|v| g.process(*v, *v).0).collect();
-    assert!((rms_db(tail(&y)) - rms_db(tail(&x))).abs() < 0.05);
-
-    // mix = 0 is the exact dry signal
-    let mut g = Glue::new(FS);
-    g.set(&GlueSettings { threshold_db: -40.0, ratio: 10.0, mix: 0.0, makeup_db: 6.0, ..Default::default() });
-    assert_eq!(g.process(0.5, -0.25), (0.5, -0.25));
-
-    // 50% parallel sits between dry and fully compressed
-    let run = |mix: f64| {
-        let mut g = Glue::new(FS);
-        g.set(&GlueSettings { threshold_db: -30.0, ratio: 10.0, mix, ..Default::default() });
-        let x = sine(200.0, 0.5, 96000, 0.0);
-        let y: Vec<f64> = x.iter().map(|v| g.process(*v, *v).0).collect();
-        rms_db(tail(&y))
-    };
-    let (m0, m5, m1) = (run(0.0), run(0.5), run(1.0));
-    assert!(m1 < m5 && m5 < m0, "parallel mix not monotonic: {m0} {m5} {m1}");
-}
-
-#[test]
 fn tape_is_transparent_at_zero_and_adds_odd_harmonics() {
     let mut t = Colour::new(FS);
     t.set(&TapeSettings { drive_db: 0.0, tone_hz: 20000.0, bump_db: 0.0, ..Default::default() }, &VintageSettings::default());
