@@ -173,7 +173,7 @@ def bounce(out):
     return "file.bounce_mix " + json.dumps({"path": f"{PCDIR}/{out}", "format": "wav", "bit_depth": "32f", "normalize": False, "dither": False})
 
 
-NEUTRAL = dict(EQ=0, Glue=0, Tape=0, Mono_Bass=0, Limiter=1, Limiter_Push=0, Ceiling=1.0)
+NEUTRAL = dict(EQ=0, Glue=0, Tape=0, Mono_Bass=0, Limiter=1, Limiter_Threshold=1.0, Ceiling=1.0)
 
 RESULTS = []
 
@@ -221,18 +221,28 @@ def t_transparent():
 
 
 def t_limiter():
-    p = P(**{**NEUTRAL, "Limiter_Push": lin(12, 0, 18), "Ceiling": lin(-1, -12, 0)})
-    rc, o, t = run_script("t_limiter", [imp("music"), ins("music", p), bounce("t_limiter.wav")])
-    need(rc, o, "limiter")
-    a, b, _ = fetch("t_limiter.wav")
-    pk = max(peak(a), peak(b))
-    check("limiter: +12 dB push never passes the -1 dB ceiling", pk <= 10 ** (-1 / 20) + 1e-6, f"peak {dbv(pk):.3f} dBFS (ceiling -1.000)")
-    rr = rms(a)
-    (ra, _, _), _ = ref_bounce("music")
-    check("limiter: material is louder than the dry one", rr > rms(ra) * 1.5, f"rms {dbv(rr):.1f} dBFS vs dry {dbv(rms(ra)):.1f}")
-    # sanity: not just a hard clip. Count how many samples sit exactly on the ceiling.
-    on = sum(1 for v in a if abs(abs(v) - 10 ** (-1 / 20)) < 1e-6)
-    check("limiter: gain riding, not hard clipping", on < len(a) * 0.002, f"{on} samples on the ceiling ({100 * on / len(a):.3f} %)")
+    """Waves L2 style limiter. Threshold and ceiling are separate (0 to -30 dB); the gain pushed in is
+    ceiling - threshold. SoundCraft against the offline Rust renderer on the music stem, ARC on and off.
+    The release knob is skewed (nih-plug: normalized = ((v - min) / (max - min)) ^ 2^-2.5, range 0.01 to 1000 ms)."""
+    sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "bench"))
+    import gmbench
+    src = gmbench.read_wav(os.path.join(SCR, "pctest", "music.wav"))
+    rel_norm = 0.5
+    rel_ms = 0.01 + 999.99 * rel_norm ** (1 / 2 ** -2.5)
+    ref = None
+    for arc in (1, 0):
+        n = f"t_limiter_arc{arc}"
+        p = P(**{**NEUTRAL, "Limiter_Threshold": lin(-13, -30, 0), "Ceiling": lin(-1, -30, 0), "Limiter_ARC": arc, "Limiter_Release": rel_norm})
+        rc, o, t = run_script(n, [imp("music"), ins("music", p), bounce(n + ".wav")])
+        need(rc, o, n)
+        a, b, _ = fetch(n + ".wav")
+        pk = max(peak(a), peak(b))
+        check(f"limiter ARC {'on' if arc else 'off'}: +12 dB push never passes the -1 dB ceiling", pk <= 10 ** (-1 / 20) + 1e-6, f"peak {dbv(pk):.3f} dBFS (ceiling -1.000)")
+        on = sum(1 for v in a if abs(abs(v) - 10 ** (-1 / 20)) < 1e-6)
+        check(f"limiter ARC {'on' if arc else 'off'}: gain riding, not hard clipping", on < len(a) * 0.002, f"{on} samples on the ceiling ({100 * on / len(a):.3f} %)")
+        y = gmbench.render(src, en_glue=0, en_tape=0, en_lim=1, ceil=-1, thrl=-13, arc=arc, limrel=rel_ms)[:, 0]
+        la, lo = dbv(rms(a)), dbv(gmbench.rms(y))
+        check(f"limiter ARC {'on' if arc else 'off'}: SoundCraft level agrees with the offline renderer", abs(la - lo) < 0.15, f"SoundCraft {la:.2f} dBFS rms, offline {lo:.2f} dBFS rms (release {rel_ms:.1f} ms)")
 
 
 def t_glue():
@@ -346,7 +356,7 @@ def t_monobass():
 
 def t_state():
     p = P(**{**NEUTRAL, "Input_Trim": lin(-3, -12, 12), "Glue": 1, "Glue_Threshold": lin(0, -20, 20), "Tape": 1,
-             "Tape_Drive": lin(6, 0, 18), "EQ": 1, "HF_Gain": lin(3, -16, 16), "Ceiling": lin(-2, -12, 0)})
+             "Tape_Drive": lin(6, 0, 18), "EQ": 1, "HF_Gain": lin(3, -16, 16), "Limiter_Threshold": lin(-2, -30, 0), "Ceiling": lin(-2, -30, 0)})
     rc, o, _ = run_script("t_state_a", [imp("music"), ins("music", p), bounce("t_state_a.wav")])
     need(rc, o, "state a")
     a, _, _ = fetch("t_state_a.wav")
@@ -363,7 +373,7 @@ def t_state():
 
 def t_bypass():
     (ra, _, _), _ = ref_bounce("music")
-    p = P(**{**NEUTRAL, "Limiter_Push": lin(12, 0, 18), "Ceiling": lin(-6, -12, 0), "Limiter": 1})
+    p = P(**{**NEUTRAL, "Limiter_Threshold": lin(-18, -30, 0), "Ceiling": lin(-6, -30, 0), "Limiter": 1})
     rc, o, _ = run_script("t_bypass", [imp("music"), ins("music", p), "mix.insert_bypass " + json.dumps({"track": "music", "slot": 0, "bypass": True}), bounce("t_bypass.wav")])
     need(rc, o, "bypass")
     a, _, _ = fetch("t_bypass.wav")

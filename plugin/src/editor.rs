@@ -367,7 +367,7 @@ pub fn create(params: Arc<GrassParams>, meters: Arc<SharedMeters>) -> Option<Box
                 let st_w = 2.0 * CELL_W + 2.0 * PAD;
                 let r_stereo = Rect::from_min_size(Pos2::new(left.x + eq_w + v_w + 2.0 * GAP, y2), vec2(st_w, h1));
                 let y3 = y2 + h1 + GAP;
-                let r_lim = Rect::from_min_size(Pos2::new(left.x, y3), vec2(3.0 * CELL_W + 2.0 * PAD, h1));
+                let r_lim = Rect::from_min_size(Pos2::new(left.x, y3), vec2(4.0 * CELL_W + 2.0 * PAD, h1));
                 let right_x = left.x + in_w + 2.0 * eq_w + 3.0 * GAP;
                 let r_meters = Rect::from_min_max(Pos2::new(right_x, left.y), Pos2::new(o.x + WIDTH as f32 - 10.0, y3 + h1));
 
@@ -439,9 +439,10 @@ pub fn create(params: Arc<GrassParams>, meters: Arc<SharedMeters>) -> Option<Box
                 panel(ui, r_lim, "LIMITER");
                 title_toggle(ui, setter, r_lim, 44.0, "ON", &p.lim_on);
                 let d = !p.lim_on.value();
-                knob(ui, setter, &p.l_push, "PUSH", cell(r_lim, 0, 0), false, d);
+                knob(ui, setter, &p.l_thr, "THRESHOLD", cell(r_lim, 0, 0), false, d);
                 knob(ui, setter, &p.l_ceil, "CEILING", cell(r_lim, 1, 0), false, d);
-                knob(ui, setter, &p.l_rel, "RELEASE", cell(r_lim, 2, 0), false, d);
+                knob(ui, setter, &p.l_rel, "RELEASE", cell(r_lim, 2, 0), false, d || p.l_arc.value());
+                button(ui, setter, cell(r_lim, 3, 0), "ARC", &p.l_arc);
 
                 ui.painter().text(
                     Pos2::new(r_lim.max.x + 18.0, r_lim.center().y),

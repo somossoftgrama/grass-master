@@ -1,6 +1,7 @@
 //! Grass Master: a classic mastering chain as a CLAP plugin.
 //! Trim and HPF, a fixed 1970s console stage (Era Console), Neve 1084 style EQ, SSL G style glue compressor,
-//! Ampex ATR-102 style tape, stereo width with mono bass, and a look ahead limiter with a multi reading meter.
+//! Ampex ATR-102 style tape, stereo width with mono bass, and a Waves L2 style look ahead limiter (true peak)
+//! with a multi reading meter.
 mod editor;
 
 use grama_dsp::eq::EqSettings;
@@ -126,12 +127,14 @@ pub struct GrassParams {
     // limiter
     #[id = "lim_on"]
     pub lim_on: BoolParam,
-    #[id = "l_push"]
-    pub l_push: FloatParam,
+    #[id = "l_thr"]
+    pub l_thr: FloatParam,
     #[id = "l_ceil"]
     pub l_ceil: FloatParam,
     #[id = "l_rel"]
     pub l_rel: FloatParam,
+    #[id = "l_arc"]
+    pub l_arc: BoolParam,
 }
 
 impl Default for GrassParams {
@@ -177,9 +180,16 @@ impl Default for GrassParams {
             bm_hz: hz_param("Mono Bass Freq", 120.0, 40.0, 300.0),
 
             lim_on: BoolParam::new("Limiter", true),
-            l_push: db_param("Limiter Push", 0.0, 0.0, 18.0),
-            l_ceil: db_param("Ceiling", -1.0, -12.0, 0.0),
-            l_rel: ms_param("Limiter Release", 120.0, 10.0, 1000.0),
+            l_thr: db_param("Limiter Threshold", -1.0, -30.0, 0.0),
+            l_ceil: db_param("Ceiling", -1.0, -30.0, 0.0),
+            l_rel: FloatParam::new(
+                "Limiter Release",
+                120.0,
+                FloatRange::Skewed { min: 0.01, max: 1000.0, factor: FloatRange::skew_factor(-2.5) },
+            )
+            .with_unit(" ms")
+            .with_value_to_string(Arc::new(|v| if v < 1.0 { format!("{v:.2}") } else if v < 100.0 { format!("{v:.1}") } else { format!("{v:.0}") })),
+            l_arc: BoolParam::new("Limiter ARC", true),
         }
     }
 }
@@ -245,9 +255,10 @@ impl GrassMaster {
             stereo: StereoSettings { width: f(&p.width), bass_mono_on: p.bm_on.value(), bass_mono_hz: f(&p.bm_hz) },
             limiter: LimiterSettings {
                 enabled: p.lim_on.value(),
-                push_db: f(&p.l_push),
+                threshold_db: f(&p.l_thr),
                 ceiling_db: f(&p.l_ceil),
                 release_ms: f(&p.l_rel),
+                arc: p.l_arc.value(),
             },
         }
     }

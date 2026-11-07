@@ -1,21 +1,49 @@
+//! Limiter in the style of the Waves L2 Ultramaximizer (Grass Master, hardware adaptation), with a true
+//! peak detector that the original does not have. Sources and assumptions: docs/HARDWARE_REFERENCES.md.
+//!
+//! From the L2 user guide and reviews: Threshold and Out Ceiling are separate (0 to -30 dB); everything below
+//! the threshold gets the same constant gain, `ceiling - threshold`, so pulling the threshold down raises the
+//! level; lookahead peak limiting; release 0.01 to 1000 ms; ARC (Auto Release Control) chooses the release
+//! continuously, faster for peak transients and slower for sustained (RMS) energy, and the guide says to leave
+//! it engaged. The L2 detects sample peaks; this one detects the true peak (8x oversampled), by decision.
+//!
+//! Assumed (no published numbers): the 1 ms lookahead (the L2 reports 64 samples of latency at 44.1 and 48 kHz;
+//! this limiter reports 64 at 48 kHz, 48 of lookahead plus 16 of true peak filter), and the ARC curve: a slow
+//! envelope of the gain reduction tells sustained energy from a transient; the release time constant goes from
+//! 250 ms (all of the reduction is sustained) to 5 ms (all of it sticks out above the sustained level).
 use crate::{db_to_lin, lin_to_db};
 use std::f64::consts::PI;
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct LimiterSettings {
     pub enabled: bool,
-    /// Gain pushed into the limiter.
-    pub push_db: f64,
+    /// 0 to -30 dB. The gain pushed into the limiter is `ceiling_db - threshold_db`.
+    pub threshold_db: f64,
+    /// 0 to -30 dB.
     pub ceiling_db: f64,
+    /// Manual release time constant, 0.01 to 1000 ms. Ignored while ARC is on.
     pub release_ms: f64,
+    pub arc: bool,
 }
 impl Default for LimiterSettings {
     fn default() -> Self {
-        Self { enabled: true, push_db: 0.0, ceiling_db: -1.0, release_ms: 120.0 }
+        Self { enabled: true, threshold_db: -1.0, ceiling_db: -1.0, release_ms: 120.0, arc: true }
+    }
+}
+impl LimiterSettings {
+    /// A fixed release limiter that pushes `push_db` into `ceiling_db` (tests and tools).
+    pub fn pushed(push_db: f64, ceiling_db: f64, release_ms: f64) -> Self {
+        Self { enabled: true, threshold_db: ceiling_db - push_db, ceiling_db, release_ms, arc: false }
     }
 }
 
-pub const LOOKAHEAD_MS: f64 = 2.0;
+/// Lookahead in ms. 48 samples at 48 kHz; with the 16 samples of the true peak filter the latency is 64.
+pub const LOOKAHEAD_MS: f64 = 1.0;
+/// ARC: time constants (ms) and the slow envelope of the reduction.
+const ARC_SLOW_MS: f64 = 250.0;
+const ARC_FAST_MS: f64 = 5.0;
+const ARC_ENV_MS: f64 = 150.0;
+const ARC_MIN_DB: f64 = 0.5;
 
 /// The true peak detector oversamples 8x with a 32 tap windowed sinc.
 const TP_OS: usize = 8;
@@ -92,6 +120,9 @@ pub struct Limiter {
     /// what the detector aims at: a hair under the ceiling to cover the estimate error
     ceil_det: f64,
     rel_c: f64,
+    sust_db: f64,
+    sust_a: f64,
+    arc: bool,
     dl: Vec<f64>,
     dr: Vec<f64>,
     req: Vec<f64>,
@@ -115,6 +146,9 @@ impl Limiter {
             ceil: 1.0,
             ceil_det: 1.0,
             rel_c: 0.0,
+            sust_db: 0.0,
+            sust_a: 1.0 - (-1.0 / (ARC_ENV_MS * 1e-3 * fs)).exp(),
+            arc: true,
             dl: vec![0.0; la + TP_DELAY],
             dr: vec![0.0; la + TP_DELAY],
             req: vec![1.0; win],
@@ -133,6 +167,7 @@ impl Limiter {
         self.req.iter_mut().for_each(|x| *x = 1.0);
         self.mn.iter_mut().for_each(|x| *x = 1.0);
         self.gcur = 1.0;
+        self.sust_db = 0.0;
         self.tp.reset();
     }
     pub fn gain_reduction_db(&self) -> f64 {
@@ -142,10 +177,11 @@ impl Limiter {
         if self.ready && self.s == *s {
             return;
         }
-        self.push = db_to_lin(s.push_db);
+        self.push = db_to_lin(s.ceiling_db - s.threshold_db);
+        self.arc = s.arc;
         self.ceil = db_to_lin(s.ceiling_db);
         self.ceil_det = db_to_lin(s.ceiling_db - TP_MARGIN_DB);
-        self.rel_c = (-1.0 / (s.release_ms.max(1.0) * 1e-3 * self.fs)).exp();
+        self.rel_c = (-1.0 / (s.release_ms.clamp(0.01, 1000.0) * 1e-3 * self.fs)).exp();
         self.s = *s;
         self.ready = true;
     }
@@ -182,7 +218,23 @@ impl Limiter {
         self.mn[p] = m;
         let avg = self.mn.iter().sum::<f64>() / w as f64;
 
-        self.gcur = if avg < self.gcur { avg } else { avg - (avg - self.gcur) * self.rel_c };
+        if avg < self.gcur {
+            self.gcur = avg;
+        } else {
+            let c = if self.arc {
+                // ARC: the share of the current reduction that sticks out above the sustained level
+                let cur = -lin_to_db(self.gcur);
+                let w = ((cur - self.sust_db) / cur.max(ARC_MIN_DB)).clamp(0.0, 1.0);
+                let tau_ms = ARC_FAST_MS.powf(w) * ARC_SLOW_MS.powf(1.0 - w);
+                (-1.0 / (tau_ms * 1e-3 * self.fs)).exp()
+            } else {
+                self.rel_c
+            };
+            self.gcur = avg - (avg - self.gcur) * c;
+        }
+        if self.arc {
+            self.sust_db += (-lin_to_db(avg) - self.sust_db) * self.sust_a;
+        }
 
         let n = self.dl.len();
         let q = self.pos % n;

@@ -1,0 +1,29 @@
+{
+ "tag": "after",
+ "gain_by_input_level_thr-12_ceil0": {
+  "-50": 12.0,
+  "-30": 12.0,
+  "-24": 12.0,
+  "-20": 12.0,
+  "-10": 9.9,
+  "-2": 1.9
+ },
+ "gain_by_input_level_thr-6_ceil-6": {
+  "-50": 0.0,
+  "-30": 0.0,
+  "-24": 0.0,
+  "-20": 0.0,
+  "-10": 0.0,
+  "-2": -4.1
+ },
+ "gain_by_input_level_thr-20_ceil-2": {
+  "-50": 18.0,
+  "-30": 18.0,
+  "-24": 18.0,
+  "-20": 17.9,
+  "-10": 7.9,
+  "-2": -0.1
+ },
+ "true_peak_ceiling_-1_12kHz_sample_peak_dbfs": -4.11,
+ "arc_note": "release behaviour of ARC and of the manual range is measured by dsp/tests/limiter_l2.rs (burst of 15 ms vs 1.5 s)"
+}

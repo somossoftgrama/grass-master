@@ -30,7 +30,7 @@ fn main() {
     let ceil_db = -1.0;
     let c = db_to_lin(ceil_db);
     let mut lim = Limiter::new(FS);
-    lim.set(&LimiterSettings { enabled: true, push_db: 12.0, ceiling_db: ceil_db, release_ms: 120.0 });
+    lim.set(&LimiterSettings::pushed(12.0, ceil_db, 120.0));
     let lat = lim.latency_samples();
     let mut y = vec![];
     let mut gmin = 0.0f64;
@@ -53,7 +53,7 @@ fn main() {
         *v = (0..40).map(|k| (2.0 * PI * (700.0 + 431.0 * k as f64) * t + k as f64).sin()).sum::<f64>() / 8.0;
     }
     let mut lim = Limiter::new(FS);
-    lim.set(&LimiterSettings { enabled: true, push_db: 6.0, ceiling_db: ceil_db, release_ms: 120.0 });
+    lim.set(&LimiterSettings::pushed(6.0, ceil_db, 120.0));
     let lat = lim.latency_samples();
     let o: Vec<f64> = z.iter().map(|v| lim.process(*v, *v).0).collect();
     let o = &o[lat..];

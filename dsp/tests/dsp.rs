@@ -85,7 +85,7 @@ fn stereo_bass_mono_and_exactness() {
 fn limiter_never_passes_ceiling_and_has_exact_latency() {
     let mut lim = Limiter::new(FS);
     let ceil_db = -1.0;
-    lim.set(&LimiterSettings { enabled: true, push_db: 12.0, ceiling_db: ceil_db, release_ms: 80.0 });
+    lim.set(&LimiterSettings::pushed(12.0, ceil_db, 80.0));
     let ceil = db_to_lin(ceil_db);
     // pseudo random loud noise plus bursts
     let mut seed = 12345u64;
@@ -101,7 +101,7 @@ fn limiter_never_passes_ceiling_and_has_exact_latency() {
 
     // latency: an impulse below ceiling appears exactly `latency` samples later at unity gain
     let mut lim = Limiter::new(FS);
-    lim.set(&LimiterSettings { enabled: true, push_db: 0.0, ceiling_db: 0.0, release_ms: 100.0 });
+    lim.set(&LimiterSettings::pushed(0.0, 0.0, 100.0));
     let lat = lim.latency_samples();
     let mut out = vec![];
     for i in 0..400 {
@@ -116,7 +116,7 @@ fn limiter_never_passes_ceiling_and_has_exact_latency() {
 #[test]
 fn limiter_recovers_after_loud_part() {
     let mut lim = Limiter::new(FS);
-    lim.set(&LimiterSettings { enabled: true, push_db: 0.0, ceiling_db: -1.0, release_ms: 50.0 });
+    lim.set(&LimiterSettings::pushed(0.0, -1.0, 50.0));
     for v in sine(100.0, 2.0, 24000, 0.0) {
         lim.process(v, v);
     }
@@ -236,7 +236,7 @@ fn true_peak_ref_db(x: &[f64]) -> f64 {
 
 fn run_limiter(x: &[f64], push_db: f64, ceil_db: f64) -> Vec<f64> {
     let mut lim = Limiter::new(FS);
-    lim.set(&LimiterSettings { enabled: true, push_db, ceiling_db: ceil_db, release_ms: 120.0 });
+    lim.set(&LimiterSettings { arc: true, ..LimiterSettings::pushed(push_db, ceil_db, 120.0) });
     let lat = lim.latency_samples();
     let mut out = Vec::with_capacity(x.len());
     for (i, v) in x.iter().enumerate() {

@@ -4,7 +4,7 @@
 //! Module switches (1 on, 0 off, default on): en_eq en_glue en_tape en_vint en_lim. Defaults: every
 //! module that changes level or tone is neutral (EQ 0 dB, tape off unless asked).
 //! Keys: trim hpf lf lfhz mid midhz hiq hf hfhz eqhpf eqlpf thr ratio att rel auto makeup mix schp
-//!   ips drive tmix push ceil limrel
+//!   ips drive tmix push thrl ceil limrel arc
 //! Prints one line: latency=<samples> fs=<Hz>.
 use grama_dsp::{Chain, ChainSettings, SharedMeters};
 use std::collections::HashMap;
@@ -65,7 +65,7 @@ fn main() {
     s.tape.enabled = on("en_tape", 0.0);
     s.tape.ips = g("ips", 15.0); s.tape.drive_db = g("drive", 0.0); s.tape.mix = g("tmix", 1.0);
     s.limiter.enabled = on("en_lim", 0.0);
-    s.limiter.push_db = g("push", 0.0); s.limiter.ceiling_db = g("ceil", -1.0); s.limiter.release_ms = g("limrel", 120.0);
+    s.limiter.ceiling_db = g("ceil", -1.0); s.limiter.threshold_db = g("thrl", s.limiter.ceiling_db - g("push", 0.0)); s.limiter.release_ms = g("limrel", 120.0); s.limiter.arc = on("arc", 0.0);
     let mut c = Chain::new(fs, SharedMeters::new());
     c.set(&s);
     let lat = c.latency_samples();
