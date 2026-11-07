@@ -3,6 +3,7 @@ pub mod biquad;
 pub mod chain;
 pub mod colour;
 pub mod eq;
+pub mod era;
 pub mod glue;
 pub mod input;
 pub mod limiter;
@@ -10,7 +11,6 @@ pub mod meter;
 pub mod oversample;
 pub mod stereo;
 pub mod tape;
-pub mod vintage;
 
 pub use chain::{Chain, ChainSettings};
 pub use meter::{Readings, SharedMeters};

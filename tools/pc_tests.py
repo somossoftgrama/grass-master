@@ -202,14 +202,18 @@ def t_load():
 
 
 def t_transparent():
+    """Everything off except the Era Console, which is always on and cannot be switched off: the chain must stay
+    aligned with the dry signal and within -50 dB of it (the stage is clean at normal levels)."""
     (ra, rb, _), tref = ref_bounce("music")
     rc, o, t = run_script("t_transparent", [imp("music"), ins("music", P(**NEUTRAL)), bounce("t_transparent.wav")])
     need(rc, o, "transparent")
     a, b, fs = fetch("t_transparent.wav")
     lag = best_lag(ra, a)
-    d = maxdiff(ra, a, lag)
+    n = min(len(ra), len(a))
+    idx = range(2000, n, 3)
+    rel = dbv(math.sqrt(sum((a[i] - ra[i]) ** 2 for i in idx) / len(idx)) / rms(ra))
     check("latency: aligned with the dry signal (SoundCraft compensates)", lag == 0, f"lag {lag} samples (plugin reports its own latency); lengths ref {len(ra)} out {len(a)}")
-    check("neutral settings are transparent", d < 2e-5, f"max diff {d:.2e} ({dbv(d):.1f} dBFS)")
+    check("era console only: within -50 dB of the dry signal", rel < -50, f"difference {rel:.1f} dB relative to the signal")
     return t, tref
 
 
@@ -296,13 +300,33 @@ def t_tape():
 
 
 def t_eq():
-    p = P(**{**NEUTRAL, "EQ": 1, "LF_Gain": 1.0})
-    rc, o, t = run_script("t_eq", [imp("sine30"), ins("sine30", p), bounce("t_eq.wav")])
-    need(rc, o, "eq")
-    a, _, _ = fetch("t_eq.wav")
-    (ra, _, _), _ = ref_bounce("sine30")
-    g = dbv(rms(tail(a))) - dbv(rms(tail(ra)))
-    check("eq: +12 dB low shelf lifts 30 Hz by ~11 dB", 9.0 <= g <= 12.5, f"{g:.2f} dB")
+    """Neve 1084 style EQ. SoundCraft (the installed .clap) against the offline Rust renderer (same dsp crate).
+    Switch positions are integer params (plain index): LF 0..3 = 35, 60, 110, 220 Hz; mid 0..5 = 0.36 .. 7.2 kHz;
+    HF 0..2 = 10, 12, 16 kHz. Gains are normalized over their range (LF and HF +-16 dB, mid +-18 dB)."""
+    sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "bench"))
+    import gmbench
+
+    def pc(stem, **kw):
+        n = "t_eq_" + stem + "_" + "_".join(f"{k}{v}" for k, v in kw.items()).replace(".", "p")
+        rc, o, t = run_script(n, [imp(stem), ins(stem, P(**{**NEUTRAL, "EQ": 1, **kw})), bounce(n + ".wav")])
+        need(rc, o, n)
+        a, _, _ = fetch(n + ".wav")
+        return dbv(rms(tail(a)))
+
+    def off(f, lvl, **kw):
+        y = gmbench.render(gmbench.sine(f, lvl, 4.0), en_glue=0, en_tape=0, **kw)[:, 0]
+        return dbv(rms(list(y[len(y) // 2:])))
+
+    ref30, ref1k = dbv(rms(tail(ref_bounce("sine30")[0][0]))), dbv(rms(tail(ref_bounce("sine1k")[0][0])))
+    g = pc("sine30", LF_Gain=1.0, LF_Freq=3) - ref30
+    go = off(30.0, -12.0, lf=16, lfhz=220) - off(30.0, -12.0)
+    check("eq: +16 dB low shelf at 220 Hz lifts 30 Hz, SoundCraft agrees with the offline renderer", g > 13 and abs(g - go) < 0.3, f"SoundCraft {g:.2f} dB, offline {go:.2f} dB")
+    g = pc("sine1k", Mid_Gain=lin(12, -18, 18), Mid_Freq=2) - ref1k
+    go = off(1000.0, -12.0, mid=12, midhz=1600) - off(1000.0, -12.0)
+    check("eq: +12 dB mid peak at 1.6 kHz, SoundCraft agrees with the offline renderer", g > 6 and abs(g - go) < 0.3, f"SoundCraft {g:.2f} dB, offline {go:.2f} dB")
+    g = pc("sine30", EQ_High_Pass=3) - ref30
+    go = off(30.0, -12.0, eqhpf=160) - off(30.0, -12.0)
+    check("eq: 160 Hz high pass (18 dB/oct) takes 30 Hz down, SoundCraft agrees with the offline renderer", g < -30 and abs(g - go) < 0.5, f"SoundCraft {g:.2f} dB, offline {go:.2f} dB")
 
 
 def t_monobass():
@@ -319,7 +343,7 @@ def t_monobass():
 
 def t_state():
     p = P(**{**NEUTRAL, "Input_Trim": lin(-3, -12, 12), "Glue": 1, "Glue_Threshold": lin(0, -20, 20), "Tape": 1,
-             "Tape_Drive": lin(6, 0, 18), "EQ": 1, "HF_Gain": lin(3, -12, 12), "Ceiling": lin(-2, -12, 0)})
+             "Tape_Drive": lin(6, 0, 18), "EQ": 1, "HF_Gain": lin(3, -16, 16), "Ceiling": lin(-2, -12, 0)})
     rc, o, _ = run_script("t_state_a", [imp("music"), ins("music", p), bounce("t_state_a.wav")])
     need(rc, o, "state a")
     a, _, _ = fetch("t_state_a.wav")
@@ -345,68 +369,31 @@ def t_bypass():
     check("bypass: a bypassed insert leaves the audio untouched", d < 2e-5, f"max diff {d:.2e}, lag {lag}")
 
 
-def t_vintage():
-    """The vintage stage: three voicings, measured on bounced audio. Mode is a plain index (0 console, 1 tube, 2 tape)."""
-    def run(stem, mode, drive, tag):
-        p = P(**{**NEUTRAL, "Vintage": 1, "Vintage_Mode": mode, "Vintage_Drive": lin(drive, 0, 18), "Vintage_Mix": 1.0})
-        n = f"t_v_{tag}"
-        rc, o, _ = run_script(n, [imp(stem), ins(stem, p), bounce(n + ".wav")])
+def t_era():
+    """Era Console (always on). SoundCraft against the offline Rust renderer on tones pushed with the input trim.
+    Trim +12 dB (normalized 1.0). A -8 dBFS tone is +10 dBu, +22 dBu after the trim (the clip point is +26 dBu)."""
+    sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "bench"))
+    import gmbench
+
+    def pc(stem):
+        n = "t_era_" + stem
+        rc, o, t = run_script(n, [imp(stem), ins(stem, P(**{**NEUTRAL, "Input_Trim": 1.0})), bounce(n + ".wav")])
         need(rc, o, n)
         a, _, _ = fetch(n + ".wav")
         return tail(a)
 
-    def thd(y, f):
-        return dbv(math.sqrt(sum(goertzel(y, f * k) ** 2 for k in range(2, 7))) / goertzel(y, f))
+    def off(f, lvl):
+        y = gmbench.render(gmbench.sine(f, lvl, 4.0), en_glue=0, en_tape=0, trim=12)[:, 0]
+        return list(y[len(y) // 2:])
 
-    tl = thd(run("sine60", 0, 12, "c60"), 60)
-    th = thd(run("sine2k", 0, 12, "c2k"), 2000)
-    check("vintage console: lows saturate far more than highs", tl > th + 10, f"60 Hz THD {tl:.1f} dB, 2 kHz THD {th:.1f} dB (-12 dBFS, 12 dB drive)")
-
-    y = run("sine1k_8", 1, 6, "tube")
-    h2, h3 = dbv(goertzel(y, 2000)), dbv(goertzel(y, 3000))
-    check("vintage tube: second harmonic beats the third", h2 > h3 + 6, f"H2 {h2:.1f} dBFS, H3 {h3:.1f} dBFS (-8 dBFS tone, 6 dB drive)")
-    dc = sum(y) / len(y)
-    check("vintage tube: no DC leak", abs(dc) < 1e-3, f"DC {dc:.1e}")
-
-    g1 = dbv(goertzel(run("sine1k_8", 2, 14, "t1k"), 1000)) - (-8.0)
-    g9 = dbv(goertzel(run("sine9k_8", 2, 14, "t9k"), 9000)) - (-8.0)
-    check("vintage tape: loud highs are compressed more than mids", g9 < g1 - 1.0, f"gain at 9 kHz {g9:+.2f} dB, at 1 kHz {g1:+.2f} dB (-8 dBFS, 14 dB drive)")
-
-    worst = 0.0
-    for mode, name in ((0, "console"), (1, "tube"), (2, "tape")):
-        a1 = dbv(goertzel(run("small1k", mode, 12, f"s1_{name}"), 1000))
-        a10 = dbv(goertzel(run("small10k", mode, 12, f"s10_{name}"), 10000))
-        worst = max(worst, abs(a10 - a1))
-    check("vintage: small signals stay flat in every voicing (no treble loss)", worst < 0.15, f"10 kHz vs 1 kHz at -50 dBFS, worst {worst:.3f} dB over 3 voicings")
-
-    # latency, measured where the stage cannot distort: mix 0 (only the oversampler is in the path) and
-    # a quiet signal (the curves are linear). Cross correlation on loud, saturated music is biased by the
-    # distortion itself, so it is not a valid latency test.
-    (ra, rb, _), tref = ref_bounce("music")
-    p = P(**{**NEUTRAL, "Vintage": 1, "Vintage_Mode": 0, "Vintage_Drive": lin(12, 0, 18), "Vintage_Mix": 0.0})
-    rc, o, _ = run_script("t_v_lat0", [imp("music"), ins("music", p), bounce("t_v_lat0.wav")])
-    need(rc, o, "vintage latency mix 0")
-    a, _, _ = fetch("t_v_lat0.wav")
-    lag = best_lag(ra, a)
-    n = min(len(ra), len(a))
-    # skip the first 2000 samples: the synthetic music starts with a step (0.14 at sample 0) and the half band
-    # filter rings on it (up to 0.08 for about 2000 samples). In steady state the error is the filter ripple.
-    idx = range(2000, n, 3)
-    rel = dbv(math.sqrt(sum((a[i] - ra[i]) ** 2 for i in idx) / len(idx)) / rms(ra))
-    check("vintage on, mix 0: aligned with the dry signal and passes it unchanged", lag == 0 and rel < -55, f"lag {lag} samples, steady state difference {rel:.0f} dB relative to the signal (filter ripple)")
-
-    quiet = {**NEUTRAL, "Input_Trim": 0.0}   # -12 dB trim (the minimum), then the stage at a hair over its threshold
-    rc, o, _ = run_script("t_v_q_ref", [imp("music"), ins("music", P(**quiet)), bounce("t_v_q_ref.wav")])
-    need(rc, o, "quiet reference")
-    qa, _, _ = fetch("t_v_q_ref.wav")
-    rc, o, _ = run_script("t_v_q", [imp("music"), ins("music", P(**{**quiet, "Vintage": 1, "Vintage_Mode": 1, "Vintage_Drive": lin(0.1, 0, 18)})), bounce("t_v_q.wav")])
-    need(rc, o, "quiet vintage")
-    qb, _, _ = fetch("t_v_q.wav")
-    # first difference: look above the bass, where the 2 Hz DC blocker has no phase to speak of
-    da = [qa[i] - qa[i - 1] for i in range(1, len(qa))]
-    db_ = [qb[i] - qb[i - 1] for i in range(1, len(qb))]
-    lag = best_lag(da, db_)
-    check("vintage on, quiet music: still aligned with the dry signal (above the bass)", lag == 0, f"lag {lag} samples")
+    for stem, f, lvl in (("sine1k_8", 1000.0, -8.0), ("sine30", 30.0, -12.0)):
+        a, b = pc(stem), off(f, lvl)
+        h2a, h2b = dbv(goertzel(a, 2 * f) / goertzel(a, f)), dbv(goertzel(b, 2 * f) / goertzel(b, f))
+        h3a, h3b = dbv(goertzel(a, 3 * f) / goertzel(a, f)), dbv(goertzel(b, 3 * f) / goertzel(b, f))
+        check(f"era console, {int(f)} Hz pushed +12 dB: SoundCraft agrees with the offline renderer", abs(h2a - h2b) < 0.7 and abs(h3a - h3b) < 0.7, f"H2 {h2a:.1f} / {h2b:.1f} dBc, H3 {h3a:.1f} / {h3b:.1f} dBc")
+    a = pc("sine1k_8")
+    thd = math.sqrt(sum(goertzel(a, 1000 * k) ** 2 for k in range(2, 8))) / goertzel(a, 1000) * 100
+    check("era console: harmonic content is present but small at +22 dBu (1 kHz)", 0.01 < thd < 0.5, f"THD {thd:.3f} %")
 
 
 def t_perf():
@@ -418,7 +405,7 @@ def t_perf():
 
 
 TESTS = dict(load=t_load, transparent=t_transparent, limiter=t_limiter, glue=t_glue, tape=t_tape, eq=t_eq,
-             monobass=t_monobass, state=t_state, bypass=t_bypass, vintage=t_vintage, perf=t_perf)
+             monobass=t_monobass, state=t_state, bypass=t_bypass, era=t_era, perf=t_perf)
 
 if __name__ == "__main__":
     names = sys.argv[1:] or list(TESTS)

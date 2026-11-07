@@ -2,7 +2,6 @@
 //! docs/HARDWARE_REFERENCES.md, tools/bench/fit_tape_curve.py, tools/bench/reference/.
 use grama_dsp::colour::Colour;
 use grama_dsp::tape::TapeSettings;
-use grama_dsp::vintage::VintageSettings;
 use std::f64::consts::PI;
 
 const FS: f64 = 48000.0;
@@ -11,7 +10,7 @@ const OP_DB: f64 = -12.0;
 
 fn run(f: f64, over_op_db: f64, s: TapeSettings, secs: f64) -> Vec<f64> {
     let mut c = Colour::new(FS);
-    c.set(&s, &VintageSettings::default());
+    c.set(&s);
     let a = 10f64.powf((OP_DB + over_op_db) / 20.0);
     let n = (secs * FS) as usize;
     let y: Vec<f64> = (0..n).map(|i| c.process(a * (2.0 * PI * f * i as f64 / FS).sin(), a * (2.0 * PI * f * i as f64 / FS).sin()).0).collect();

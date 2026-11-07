@@ -6,7 +6,7 @@ use crate::meter::{Meter, SharedMeters};
 use crate::stereo::{Stereo, StereoSettings};
 use crate::colour::Colour;
 use crate::tape::TapeSettings;
-use crate::vintage::VintageSettings;
+use crate::era::EraConsole;
 use std::sync::Arc;
 
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
@@ -15,14 +15,14 @@ pub struct ChainSettings {
     pub eq: EqSettings,
     pub glue: GlueSettings,
     pub tape: TapeSettings,
-    pub vintage: VintageSettings,
     pub stereo: StereoSettings,
     pub limiter: LimiterSettings,
 }
 
-/// Signal flow: trim, HPF, EQ, glue compressor, tape, vintage, stereo, limiter, meters.
+/// Signal flow: trim, HPF, era console (fixed), EQ, glue compressor, tape, stereo, limiter, meters.
 pub struct Chain {
     input: InputStage,
+    era: EraConsole,
     eq: Eq,
     glue: Glue,
     colour: Colour,
@@ -35,6 +35,7 @@ impl Chain {
     pub fn new(fs: f64, shared: Arc<SharedMeters>) -> Self {
         Self {
             input: InputStage::new(fs),
+            era: EraConsole::new(fs),
             eq: Eq::new(fs),
             glue: Glue::new(fs),
             colour: Colour::new(fs),
@@ -48,6 +49,7 @@ impl Chain {
     }
     pub fn reset(&mut self) {
         self.input.reset();
+        self.era.reset();
         self.eq.reset();
         self.glue.reset();
         self.colour.reset();
@@ -59,7 +61,7 @@ impl Chain {
         self.input.set(&s.input);
         self.eq.set(&s.eq);
         self.glue.set(&s.glue);
-        self.colour.set(&s.tape, &s.vintage);
+        self.colour.set(&s.tape);
         self.stereo.set(&s.stereo);
         self.limiter.set(&s.limiter);
     }
@@ -69,6 +71,7 @@ impl Chain {
     #[inline]
     pub fn process(&mut self, l: f64, r: f64) -> (f64, f64) {
         let (l, r) = self.input.process(l, r);
+        let (l, r) = self.era.process(l, r);
         let (l, r) = self.eq.process(l, r);
         let (l, r) = self.glue.process(l, r);
         let (l, r) = self.colour.process(l, r);

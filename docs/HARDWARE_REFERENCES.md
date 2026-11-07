@@ -81,3 +81,55 @@ Assumed or not modelled
   and 29 % low at +18 dB, and 1 dB compression happens 2 to 3 dB earlier than the data sheet.
 - Hysteresis memory, wow and flutter (0.02 %), tape noise (-68 dB), bias, even harmonics and the mid
   bump some emulations show at 15 ips are not modelled.
+
+## EQ: Neve 1084 (`dsp/src/eq.rs`)
+
+Sources
+- AMS Neve 1073/1084 user manual, issue 5.1 (ams-neve.com): the 1084 has three bands plus two filters. Low
+  shelf +-16 dB at 35, 60, 110, 220 Hz. Mid peak +-12 or +-18 dB at 0.36, 0.7, 1.6, 3.2, 4.8, 7.2 kHz with a
+  switchable High Q. High shelf +-16 dB at 10, 12, 16 kHz. High pass 18 dB/octave at 45, 70, 160, 360 Hz. Low
+  pass 18 dB/octave at 6, 8, 10, 14, 18 kHz. (The 1073 has a fixed 12 kHz shelf and a 50, 80, 160, 300 Hz high pass.)
+- GroupDIY, "Neve 1073 inductor questions": in the lower mid positions both L and C are switched (about
+  constant Q); in the upper positions only C is switched with constant L, so Q grows with frequency. The Hi Q
+  switch puts 7.5 k over a 2.7 k resistor.
+- Gearspace, "1073 Eq midband Q amount": fixed Q, guesses between 1 and 1.7.
+
+Correction to an earlier statement: the 1084 has ONE mid band, not four bands. The old four band Grass
+Master EQ (two bells) is replaced; a second bell would not be a Neve circuit.
+
+Modelled: the switch positions and ranges (values from the host snap to the nearest position), RBJ shelves
+(slope 1), the peak, 18 dB/octave filters (a biquad and a one pole section), flat setting bit exact.
+
+Assumed (no published measurement): the mid Q per position (1.2, 1.2, 1.2, 1.2, 1.8, 2.7: Q grows with
+frequency from 3.2 kHz up, as the LC circuit does), the Hi Q factor (1.36, from the two resistor values), the
+shelf shape. Not modelled: the 4 dB insertion loss of the passive circuit (compensated), the small bumps
+and dips of the inductors, interaction between the bands.
+Limit of the method: the filters are bilinear, so near the Nyquist frequency the 10, 14 and 18 kHz low
+passes are steeper than the analog 18 dB/octave (the 10 kHz one is 41 dB down at 20 kHz at 48 kHz).
+
+## Era Console (`dsp/src/era.rs`)
+
+A fixed stage, always on, no controls, that replaces the old Vintage (Console, Tube, Tape) stage.
+
+Sources
+- AMS Neve 1073/1084 specifications and the 1073SPX manual: maximum output >+26 dBu; distortion not more
+  than 0.07 % from 50 Hz to 10 kHz at +20 dBu output; under 0.2 % 20 Hz to 20 kHz and under 0.02 % at 1 kHz;
+  response +-0.25 dB 20 Hz to 20 kHz; clip indication at +23 dBu; Marinair 10468/31267 input and LO1166 output
+  transformers; class A amplifier.
+- Gearspace, "1073 Source of Saturation": 26 dB of headroom over 0 dBu; electronics clip before the magnetics
+  saturate in normal use; the output transformer saturates a little above +26 dBu at 20 Hz.
+
+Modelled
+- 0 dBu = -18 dBFS, clip at +26 dBu (+8 dBFS), so full scale is 8 dB under the clip point.
+- Class A amplifier: second and third harmonic (a2 = 8e-4, a3 = 3.2e-3 of the clip amplitude) and a soft clip.
+  THD 0.029 % at 1 kHz and +20 dBu, 0.003 % at +4 dBu.
+- Transformer: gain `1 / (1 + k flux^2)` with the flux the leaky integral of the signal (flux = A * 20 Hz / f).
+  Odd harmonics that rise toward the low end: 50 Hz 0.036 %, 30 Hz 0.12 % at +20 dBu; 20 Hz at +26 dBu 1.24 %.
+- Coupling high pass at 3 Hz (0.1 dB down at 20 Hz).
+
+Assumed: the split between amplifier and transformer, and the 1/f flux law (physics, not a measurement). The
+magnitude of the transformer term is calibrated on the 0.07 % limit at 50 Hz and +20 dBu, which is an upper
+bound, so real units may be cleaner. The stage is subtle by design: at normal digital levels (peaks under
+-6 dBFS, +12 dBu) distortion is about 0.01 %. The way to use it is the input trim.
+Not modelled: the 40 kHz bandwidth limit (above the Nyquist frequency), noise (-83 dBu), crosstalk, the
+pre amp gain structure.

@@ -1,5 +1,5 @@
 //! Runs a float32 WAV through the chain and prints glue and limiter gain reduction over time.
-//! usage: gr_trace <in.wav> [key=value ...]   keys: trim hpf lf lfhz lmf lmfhz hmf hmfhz hf hfhz
+//! usage: gr_trace <in.wav> [key=value ...]   keys: trim hpf lf mid hf
 //!   thr ratio att rel makeup mix drive bump push ceil limrel  (glue/limiter/tape, plain units)
 use grama_dsp::{Chain, ChainSettings, SharedMeters};
 use std::collections::HashMap;
@@ -34,10 +34,7 @@ fn main() {
     s.input.trim_db = g("trim", 0.0);
     s.input.hpf_on = true;
     s.input.hpf_hz = g("hpf", 30.0);
-    s.eq.lf_db = g("lf", 0.0); s.eq.lf_hz = g("lfhz", 80.0);
-    s.eq.lmf_db = g("lmf", 0.0); s.eq.lmf_hz = g("lmfhz", 500.0);
-    s.eq.hmf_db = g("hmf", 0.0); s.eq.hmf_hz = g("hmfhz", 3000.0);
-    s.eq.hf_db = g("hf", 0.0); s.eq.hf_hz = g("hfhz", 10000.0);
+    s.eq.lf_db = g("lf", 0.0); s.eq.mid_db = g("mid", 0.0); s.eq.hf_db = g("hf", 0.0);
     s.glue.threshold_db = g("thr", -8.0); s.glue.ratio = g("ratio", 2.0);
     s.glue.attack_ms = g("att", 10.0); s.glue.release_ms = g("rel", 300.0);
     s.glue.makeup_db = g("makeup", 0.0); s.glue.mix = g("mix", 1.0);

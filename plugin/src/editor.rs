@@ -1,6 +1,6 @@
-//! Grass Master editor, phase 2: vintage layout. Hand drawn knobs, LCD readouts, LED ladders and VU
+//! Grass Master editor, phase 2: vintage look. Hand drawn knobs, LCD readouts, LED ladders and VU
 //! needles. The editor only reads the lock free meter bridge, so it costs nothing on the audio thread.
-use crate::{GrassParams, VintageVoice};
+use crate::GrassParams;
 use grama_dsp::SharedMeters;
 use nih_plug::prelude::*;
 use nih_plug_egui::{
@@ -225,27 +225,6 @@ fn button(ui: &egui::Ui, setter: &ParamSetter, cell: Rect, label: &str, p: &Bool
     pt.text(rect.center() + vec2(0.0, 8.0), Align2::CENTER_CENTER, label, FontId::proportional(9.5), DIM);
 }
 
-/// Three stacked buttons (one LED each) that pick the voicing of the vintage stage.
-fn voice_selector(ui: &egui::Ui, setter: &ParamSetter, cell: Rect, p: &EnumParam<VintageVoice>, dim: bool) {
-    let names = ["CONSOLE", "TUBE", "TAPE"];
-    let cur = p.value() as usize;
-    for (i, name) in names.iter().enumerate() {
-        let rect = Rect::from_min_size(cell.min + vec2(4.0, 6.0 + i as f32 * 30.0), vec2(CELL_W - 8.0, 26.0));
-        let resp = ui.interact(rect, ui.id().with(("voice", i)), Sense::click());
-        if resp.clicked() {
-            setter.begin_set_parameter(p);
-            setter.set_parameter(p, VintageVoice::from_index(i));
-            setter.end_set_parameter(p);
-        }
-        let pt = ui.painter();
-        pt.rect_filled(rect, 4.0, if resp.hovered() { Color32::from_rgb(56, 50, 43) } else { Color32::from_rgb(46, 41, 36) });
-        pt.rect_stroke(rect, 4.0, Stroke::new(1.0, PANEL_EDGE), StrokeKind::Inside);
-        led(ui, rect.min + vec2(11.0, 13.0), i == cur && !dim);
-        let c = if i == cur { dimmed(CREAM, dim) } else { DIM.gamma_multiply(if dim { 0.5 } else { 1.0 }) };
-        pt.text(rect.min + vec2(22.0, 13.0), Align2::LEFT_CENTER, *name, FontId::proportional(8.5), c);
-    }
-}
-
 /// VU style gain reduction dial. Needle starts on the left (0 dB) and swings right.
 fn vu(ui: &egui::Ui, rect: Rect, title: &str, value: f32, max: f32, key: &str) {
     let sid = ui.id().with(("vu", key));
@@ -403,17 +382,17 @@ pub fn create(params: Arc<GrassParams>, meters: Arc<SharedMeters>) -> Option<Box
                 title_toggle(ui, setter, r_eq, 44.0, "ON", &p.eq_on);
                 let d = !p.eq_on.value();
                 knob(ui, setter, &p.lf_db, "LF GAIN", cell(r_eq, 0, 0), true, d);
-                knob(ui, setter, &p.lmf_db, "LMF GAIN", cell(r_eq, 1, 0), true, d);
-                knob(ui, setter, &p.hmf_db, "HMF GAIN", cell(r_eq, 2, 0), true, d);
-                knob(ui, setter, &p.hf_db, "HF GAIN", cell(r_eq, 3, 0), true, d);
+                knob(ui, setter, &p.mid_db, "MID GAIN", cell(r_eq, 1, 0), true, d);
+                knob(ui, setter, &p.hf_db, "HF GAIN", cell(r_eq, 2, 0), true, d);
+                knob(ui, setter, &p.eq_hpf, "HIGH PASS", cell(r_eq, 3, 0), false, d);
                 knob(ui, setter, &p.lf_hz, "LF FREQ", cell(r_eq, 0, 1), false, d);
-                knob(ui, setter, &p.lmf_hz, "LMF FREQ", cell(r_eq, 1, 1), false, d);
-                knob(ui, setter, &p.hmf_hz, "HMF FREQ", cell(r_eq, 2, 1), false, d);
-                knob(ui, setter, &p.hf_hz, "HF FREQ", cell(r_eq, 3, 1), false, d);
-                knob(ui, setter, &p.lmf_q, "LMF Q", cell(r_eq, 1, 2), false, d);
-                knob(ui, setter, &p.hmf_q, "HMF Q", cell(r_eq, 2, 2), false, d);
+                knob(ui, setter, &p.mid_hz, "MID FREQ", cell(r_eq, 1, 1), false, d);
+                knob(ui, setter, &p.hf_hz, "HF FREQ", cell(r_eq, 2, 1), false, d);
+                knob(ui, setter, &p.eq_lpf, "LOW PASS", cell(r_eq, 3, 1), false, d);
+                button(ui, setter, cell(r_eq, 1, 2), "HI Q", &p.mid_hiq);
                 ui.painter().text(cell(r_eq, 0, 2).center(), Align2::CENTER_CENTER, "SHELF", FontId::proportional(10.0), DIM.gamma_multiply(0.5));
-                ui.painter().text(cell(r_eq, 3, 2).center(), Align2::CENTER_CENTER, "SHELF", FontId::proportional(10.0), DIM.gamma_multiply(0.5));
+                ui.painter().text(cell(r_eq, 2, 2).center(), Align2::CENTER_CENTER, "SHELF", FontId::proportional(10.0), DIM.gamma_multiply(0.5));
+                ui.painter().text(cell(r_eq, 3, 2).center(), Align2::CENTER_CENTER, "NEVE 1084", FontId::proportional(9.5), DIM.gamma_multiply(0.5));
 
                 // GLUE
                 panel(ui, r_glue, "GLUE COMPRESSOR");
@@ -438,13 +417,17 @@ pub fn create(params: Arc<GrassParams>, meters: Arc<SharedMeters>) -> Option<Box
                 knob(ui, setter, &p.t_speed, "SPEED", cell(r_tape, 1, 0), false, d);
                 knob(ui, setter, &p.t_mix, "MIX", cell(r_tape, 2, 0), false, d);
 
-                // VINTAGE
-                panel(ui, r_vint, "VINTAGE");
-                title_toggle(ui, setter, r_vint, 44.0, "ON", &p.vint_on);
-                let d = !p.vint_on.value();
-                voice_selector(ui, setter, cell(r_vint, 0, 0), &p.vint_mode, d);
-                knob(ui, setter, &p.vint_drive, "DRIVE", cell(r_vint, 1, 0), false, d);
-                knob(ui, setter, &p.vint_mix, "MIX", cell(r_vint, 2, 0), false, d);
+                // ERA CONSOLE (fixed, no controls)
+                panel(ui, r_vint, "ERA CONSOLE");
+                for (i, line) in ["1970s transformer", "console path,", "always on.", "Push it with TRIM."].iter().enumerate() {
+                    ui.painter().text(
+                        Pos2::new(r_vint.center().x, r_vint.min.y + TITLE_H + 24.0 + i as f32 * 15.0),
+                        Align2::CENTER_CENTER,
+                        *line,
+                        FontId::proportional(10.0),
+                        if i == 3 { CREAM } else { DIM },
+                    );
+                }
 
                 // STEREO
                 panel(ui, r_stereo, "STEREO");
@@ -463,7 +446,7 @@ pub fn create(params: Arc<GrassParams>, meters: Arc<SharedMeters>) -> Option<Box
                 ui.painter().text(
                     Pos2::new(r_lim.max.x + 18.0, r_lim.center().y),
                     Align2::LEFT_CENTER,
-                    "TRIM > EQ > GLUE > TAPE > VINTAGE > STEREO > LIMITER",
+                    "TRIM > ERA CONSOLE > EQ > GLUE > TAPE > STEREO > LIMITER",
                     FontId::proportional(10.0),
                     DIM.gamma_multiply(0.7),
                 );

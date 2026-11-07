@@ -197,3 +197,28 @@ Model, sources and assumptions: `docs/HARDWARE_REFERENCES.md`. Tests: `dsp/tests
 
 Not covered: no comparison with a physical ATR-102 at 15 ips (no published measurement found), no hysteresis,
 wow and flutter or noise.
+
+## EQ (Neve 1084 model) and Era Console
+
+Model and sources: `docs/HARDWARE_REFERENCES.md`. Tests: `dsp/tests/neve_eq.rs` (5), `dsp/tests/era.rs` (5),
+`dsp/tests/colour.rs` (4, oversampler and tape plumbing), `tools/bench/eqera_suite.py` (results in
+`tools/bench/results/eq_era_after.json`), `tools/pc_tests.py eq era` (SoundCraft on Windows against the
+offline renderer).
+
+| Check | Result |
+|---|---|
+| Mid peak gain at each of the six positions, +-9 and +-18 dB | within 0.3 dB (test); +18 dB gives 18.00 dB at every centre |
+| Hi Q | narrows the bell (test); bandwidth at +12 dB, 1.6 kHz: 0.50 octave, 0.33 octave with Hi Q |
+| Low shelf +16 dB, every position | 8.0 dB at the corner, 14.5 to 15.95 dB three octaves below |
+| High shelf -16 dB, every position | -8.0 dB at the corner, -15.6 to -16.0 dB above it |
+| High pass, 45 / 70 / 160 / 360 Hz | -3.0 dB at the corner, -18.1 to -18.3 dB an octave below |
+| Low pass, 6 to 18 kHz | -3.0 dB at the corner; slope steeper than analog near Nyquist (bilinear) |
+| Era console THD at +20 dBu: 50 Hz / 1 kHz / 10 kHz (limit 0.07 %) | 0.036 / 0.029 / 0.020 % |
+| Era console THD at +4 dBu, 1 kHz (limit 0.02 %) | 0.003 % |
+| Era console, 30 Hz at +20 dBu, 20 Hz at +26 dBu | 0.12 %, 1.24 % (rises toward the low end) |
+| Era console gain at +4 dBu, 20 Hz / 50 Hz / 1 kHz / 20 kHz | -0.10 / -0.01 / 0.00 / 0.00 dB (sheet allows +-0.25 dB) |
+| Era console, 1 kHz gain at +4 / +20 / +26 / +32 dBu | 0.00 / 0.00 / -0.24 / -4.11 dB (soft clip) |
+| Subsonic 2 Hz at 2.0 amplitude | bounded, finite output |
+
+Not covered: no comparison with a physical Neve unit, no measurement of the real mid band Q, shelf shape or
+the transformer's frequency dependent distortion (only the published limits).

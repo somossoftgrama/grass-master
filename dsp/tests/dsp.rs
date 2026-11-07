@@ -7,7 +7,6 @@ use grama_dsp::meter::SharedMeters;
 use grama_dsp::stereo::{Stereo, StereoSettings};
 use grama_dsp::colour::Colour;
 use grama_dsp::tape::TapeSettings;
-use grama_dsp::vintage::VintageSettings;
 use grama_dsp::{db_to_lin, lin_to_db, Chain, ChainSettings};
 use std::f64::consts::PI;
 
@@ -55,29 +54,6 @@ fn trim_applies_gain() {
     st.set(&InputSettings { trim_db: -6.0, hpf_on: false, hpf_hz: 30.0 });
     let (l, _) = st.process(1.0, 1.0);
     assert!((lin_to_db(l) + 6.0).abs() < 1e-9);
-}
-
-#[test]
-fn eq_flat_is_bit_exact_and_bands_hit_their_gain() {
-    let mut eq = Eq::new(FS);
-    eq.set(&EqSettings::default());
-    assert_eq!(eq.process(0.37, -0.12), (0.37, -0.12));
-
-    let cases: [(&str, EqSettings, f64); 4] = [
-        ("lf", EqSettings { lf_db: 6.0, lf_hz: 100.0, ..Default::default() }, 30.0),
-        ("lmf", EqSettings { lmf_db: -4.0, lmf_hz: 600.0, lmf_q: 1.2, ..Default::default() }, 600.0),
-        ("hmf", EqSettings { hmf_db: 5.0, hmf_hz: 3000.0, hmf_q: 1.0, ..Default::default() }, 3000.0),
-        ("hf", EqSettings { hf_db: 4.0, hf_hz: 8000.0, ..Default::default() }, 18000.0),
-    ];
-    let expect = [6.0, -4.0, 5.0, 4.0];
-    for ((name, s, f), want) in cases.iter().zip(expect) {
-        let mut eq = Eq::new(FS);
-        eq.set(s);
-        let x = sine(*f, 0.1, 48000, 0.0);
-        let y: Vec<f64> = x.iter().map(|v| eq.process(*v, *v).0).collect();
-        let got = rms_db(tail(&y)) - rms_db(tail(&x));
-        assert!((got - want).abs() < 0.6, "{name}: wanted {want} dB at {f} Hz, got {got}");
-    }
 }
 
 #[test]

@@ -1,13 +1,12 @@
 use grama_dsp::colour::Colour;
 use grama_dsp::tape::TapeSettings;
-use grama_dsp::vintage::VintageSettings;
 use grama_dsp::lin_to_db;
 use std::f64::consts::PI;
 fn main() {
     let fs = 48000.0;
     for drive in [0.0, 0.04, 0.06, 0.5, 3.0] {
         let mut t = Colour::new(fs);
-        t.set(&TapeSettings { enabled: true, ips: 30.0, drive_db: drive, mix: 1.0 }, &VintageSettings::default());
+        t.set(&TapeSettings { enabled: true, ips: 30.0, drive_db: drive, mix: 1.0 });
         let mut row = format!("tape drive {drive:4.2} dB, -50 dBFS tone gain:");
         for f in [1000.0, 4000.0, 8000.0, 12000.0, 16000.0] {
             let n = 96000;

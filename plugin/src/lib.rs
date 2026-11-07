@@ -1,6 +1,6 @@
 //! Grass Master: a classic mastering chain as a CLAP plugin.
-//! Trim and HPF, 4 band EQ, glue compressor with parallel mix, tape saturation, a vintage colour
-//! stage (console, tube, tape voicings), stereo width with mono bass, and a look ahead limiter with a multi reading meter.
+//! Trim and HPF, a fixed 1970s console stage (Era Console), Neve 1084 style EQ, SSL G style glue compressor,
+//! Ampex ATR-102 style tape, stereo width with mono bass, and a look ahead limiter with a multi reading meter.
 mod editor;
 
 use grama_dsp::eq::EqSettings;
@@ -9,7 +9,6 @@ use grama_dsp::input::InputSettings;
 use grama_dsp::limiter::LimiterSettings;
 use grama_dsp::stereo::StereoSettings;
 use grama_dsp::tape::TapeSettings;
-use grama_dsp::vintage::{VintageMode, VintageSettings};
 use grama_dsp::{Chain, ChainSettings, SharedMeters};
 use nih_plug::prelude::*;
 use std::num::NonZeroU32;
@@ -55,34 +54,6 @@ fn pct_param(name: &str, default: f32, max: f32) -> FloatParam {
         .with_value_to_string(formatters::v2s_f32_percentage(0))
         .with_string_to_value(formatters::s2v_f32_percentage())
 }
-fn q_param(name: &str, default: f32) -> FloatParam {
-    FloatParam::new(name, default, FloatRange::Skewed { min: 0.4, max: 4.0, factor: FloatRange::skew_factor(-1.0) })
-        .with_smoother(SmoothingStyle::Linear(25.0))
-        .with_value_to_string(formatters::v2s_f32_rounded(2))
-}
-
-/// The three voicings of the vintage stage.
-#[derive(Enum, Debug, PartialEq, Eq, Clone, Copy)]
-pub enum VintageVoice {
-    #[id = "console"]
-    #[name = "Console"]
-    Console,
-    #[id = "tube"]
-    #[name = "Tube"]
-    Tube,
-    #[id = "tape"]
-    #[name = "Tape"]
-    Tape,
-}
-impl From<VintageVoice> for VintageMode {
-    fn from(v: VintageVoice) -> Self {
-        match v {
-            VintageVoice::Console => VintageMode::Console,
-            VintageVoice::Tube => VintageMode::Tube,
-            VintageVoice::Tape => VintageMode::Tape,
-        }
-    }
-}
 
 #[derive(Params)]
 pub struct GrassParams {
@@ -102,23 +73,21 @@ pub struct GrassParams {
     #[id = "lf_db"]
     pub lf_db: FloatParam,
     #[id = "lf_hz"]
-    pub lf_hz: FloatParam,
-    #[id = "lmf_db"]
-    pub lmf_db: FloatParam,
-    #[id = "lmf_hz"]
-    pub lmf_hz: FloatParam,
-    #[id = "lmf_q"]
-    pub lmf_q: FloatParam,
-    #[id = "hmf_db"]
-    pub hmf_db: FloatParam,
-    #[id = "hmf_hz"]
-    pub hmf_hz: FloatParam,
-    #[id = "hmf_q"]
-    pub hmf_q: FloatParam,
+    pub lf_hz: IntParam,
+    #[id = "mid_db"]
+    pub mid_db: FloatParam,
+    #[id = "mid_hz"]
+    pub mid_hz: IntParam,
+    #[id = "mid_hiq"]
+    pub mid_hiq: BoolParam,
     #[id = "hf_db"]
     pub hf_db: FloatParam,
     #[id = "hf_hz"]
-    pub hf_hz: FloatParam,
+    pub hf_hz: IntParam,
+    #[id = "eq_hpf"]
+    pub eq_hpf: IntParam,
+    #[id = "eq_lpf"]
+    pub eq_lpf: IntParam,
     // glue compressor
     #[id = "glue_on"]
     pub glue_on: BoolParam,
@@ -147,15 +116,6 @@ pub struct GrassParams {
     pub t_speed: IntParam,
     #[id = "t_mix"]
     pub t_mix: FloatParam,
-    // vintage
-    #[id = "vint_on"]
-    pub vint_on: BoolParam,
-    #[id = "vint_mode"]
-    pub vint_mode: EnumParam<VintageVoice>,
-    #[id = "vint_drive"]
-    pub vint_drive: FloatParam,
-    #[id = "vint_mix"]
-    pub vint_mix: FloatParam,
     // stereo
     #[id = "width"]
     pub width: FloatParam,
@@ -183,16 +143,15 @@ impl Default for GrassParams {
             hpf_hz: hz_param("Bass Cut Freq", 30.0, 10.0, 150.0),
 
             eq_on: BoolParam::new("EQ", true),
-            lf_db: db_param("LF Gain", 0.0, -12.0, 12.0),
-            lf_hz: hz_param("LF Freq", 80.0, 30.0, 300.0),
-            lmf_db: db_param("LMF Gain", 0.0, -12.0, 12.0),
-            lmf_hz: hz_param("LMF Freq", 500.0, 150.0, 2000.0),
-            lmf_q: q_param("LMF Q", 1.0),
-            hmf_db: db_param("HMF Gain", 0.0, -12.0, 12.0),
-            hmf_hz: hz_param("HMF Freq", 3000.0, 1000.0, 8000.0),
-            hmf_q: q_param("HMF Q", 1.0),
-            hf_db: db_param("HF Gain", 0.0, -12.0, 12.0),
-            hf_hz: hz_param("HF Freq", 10000.0, 3000.0, 16000.0),
+            lf_db: db_param("LF Gain", 0.0, -16.0, 16.0),
+            lf_hz: stop_param("LF Freq", 1, &["35 Hz", "60 Hz", "110 Hz", "220 Hz"]),
+            mid_db: db_param("Mid Gain", 0.0, -18.0, 18.0),
+            mid_hz: stop_param("Mid Freq", 2, &["0.36 kHz", "0.7 kHz", "1.6 kHz", "3.2 kHz", "4.8 kHz", "7.2 kHz"]),
+            mid_hiq: BoolParam::new("Mid Hi Q", false),
+            hf_db: db_param("HF Gain", 0.0, -16.0, 16.0),
+            hf_hz: stop_param("HF Freq", 1, &["10 kHz", "12 kHz", "16 kHz"]),
+            eq_hpf: stop_param("EQ High Pass", 0, &["Off", "45 Hz", "70 Hz", "160 Hz", "360 Hz"]),
+            eq_lpf: stop_param("EQ Low Pass", 0, &["Off", "18 kHz", "14 kHz", "10 kHz", "8 kHz", "6 kHz"]),
 
             glue_on: BoolParam::new("Glue", true),
             g_thr: db_param("Glue Threshold", 10.0, -20.0, 20.0),
@@ -212,10 +171,6 @@ impl Default for GrassParams {
             t_drive: db_param("Tape Drive", 0.0, 0.0, 18.0),
             t_speed: stop_param("Tape Speed", 0, &["15 ips", "30 ips"]),
             t_mix: pct_param("Tape Mix", 1.0, 1.0),
-            vint_on: BoolParam::new("Vintage", false),
-            vint_mode: EnumParam::new("Vintage Mode", VintageVoice::Console),
-            vint_drive: db_param("Vintage Drive", 0.0, 0.0, 18.0),
-            vint_mix: pct_param("Vintage Mix", 1.0, 1.0),
 
             width: pct_param("Width", 1.0, 2.0),
             bm_on: BoolParam::new("Mono Bass", true),
@@ -261,15 +216,14 @@ impl GrassMaster {
             eq: EqSettings {
                 enabled: p.eq_on.value(),
                 lf_db: f(&p.lf_db),
-                lf_hz: f(&p.lf_hz),
-                lmf_db: f(&p.lmf_db),
-                lmf_hz: f(&p.lmf_hz),
-                lmf_q: f(&p.lmf_q),
-                hmf_db: f(&p.hmf_db),
-                hmf_hz: f(&p.hmf_hz),
-                hmf_q: f(&p.hmf_q),
+                lf_hz: grama_dsp::eq::LF_HZ[stop(&p.lf_hz, 3)],
+                mid_db: f(&p.mid_db),
+                mid_hz: grama_dsp::eq::MID_HZ[stop(&p.mid_hz, 5)],
+                mid_hiq: p.mid_hiq.value(),
                 hf_db: f(&p.hf_db),
-                hf_hz: f(&p.hf_hz),
+                hf_hz: grama_dsp::eq::HF_HZ[stop(&p.hf_hz, 2)],
+                hpf_hz: match stop(&p.eq_hpf, 4) { 0 => 0.0, i => grama_dsp::eq::HPF_HZ[i - 1] },
+                lpf_hz: match stop(&p.eq_lpf, 5) { 0 => 0.0, i => grama_dsp::eq::LPF_HZ[i - 1] },
             },
             glue: GlueSettings {
                 enabled: p.glue_on.value(),
@@ -287,12 +241,6 @@ impl GrassMaster {
                 ips: grama_dsp::tape::SPEEDS_IPS[stop(&p.t_speed, 1)],
                 drive_db: f(&p.t_drive),
                 mix: f(&p.t_mix),
-            },
-            vintage: VintageSettings {
-                enabled: p.vint_on.value(),
-                mode: p.vint_mode.value().into(),
-                drive_db: f(&p.vint_drive),
-                mix: f(&p.vint_mix),
             },
             stereo: StereoSettings { width: f(&p.width), bass_mono_on: p.bm_on.value(), bass_mono_hz: f(&p.bm_hz) },
             limiter: LimiterSettings {

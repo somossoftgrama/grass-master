@@ -2,11 +2,10 @@
 //! chain with key=value settings, writes a float32 WAV aligned with the input (latency removed).
 //! usage: render <in.wav> <out.wav> [key=value ...]
 //! Module switches (1 on, 0 off, default on): en_eq en_glue en_tape en_vint en_lim. Defaults: every
-//! module that changes level or tone is neutral (EQ 0 dB, tape and vintage off unless asked).
-//! Keys: trim hpf lf lfhz lmf lmfhz lmfq hmf hmfhz hmfq hf hfhz thr ratio att rel auto makeup mix schp
-//!   ips drive tmix vmode(0 console,1 tube,2 tape) vdrive vmix push ceil limrel
+//! module that changes level or tone is neutral (EQ 0 dB, tape off unless asked).
+//! Keys: trim hpf lf lfhz mid midhz hiq hf hfhz eqhpf eqlpf thr ratio att rel auto makeup mix schp
+//!   ips drive tmix push ceil limrel
 //! Prints one line: latency=<samples> fs=<Hz>.
-use grama_dsp::vintage::VintageMode;
 use grama_dsp::{Chain, ChainSettings, SharedMeters};
 use std::collections::HashMap;
 
@@ -53,10 +52,10 @@ fn main() {
     s.input.hpf_on = kv.contains_key("hpf");
     s.input.hpf_hz = g("hpf", 30.0);
     s.eq.enabled = on("en_eq", 1.0);
-    s.eq.lf_db = g("lf", 0.0); s.eq.lf_hz = g("lfhz", 80.0);
-    s.eq.lmf_db = g("lmf", 0.0); s.eq.lmf_hz = g("lmfhz", 500.0); s.eq.lmf_q = g("lmfq", 1.0);
-    s.eq.hmf_db = g("hmf", 0.0); s.eq.hmf_hz = g("hmfhz", 3000.0); s.eq.hmf_q = g("hmfq", 1.0);
-    s.eq.hf_db = g("hf", 0.0); s.eq.hf_hz = g("hfhz", 10000.0);
+    s.eq.lf_db = g("lf", 0.0); s.eq.lf_hz = g("lfhz", 60.0);
+    s.eq.mid_db = g("mid", 0.0); s.eq.mid_hz = g("midhz", 1600.0); s.eq.mid_hiq = on("hiq", 0.0);
+    s.eq.hf_db = g("hf", 0.0); s.eq.hf_hz = g("hfhz", 12000.0);
+    s.eq.hpf_hz = g("eqhpf", 0.0); s.eq.lpf_hz = g("eqlpf", 0.0);
     s.glue.enabled = on("en_glue", 1.0);
     s.glue.threshold_db = g("thr", -8.0); s.glue.ratio = g("ratio", 2.0);
     s.glue.attack_ms = g("att", 10.0); s.glue.release_ms = g("rel", 300.0);
@@ -65,9 +64,6 @@ fn main() {
     s.glue.sc_hpf_hz = g("schp", 90.0);
     s.tape.enabled = on("en_tape", 0.0);
     s.tape.ips = g("ips", 15.0); s.tape.drive_db = g("drive", 0.0); s.tape.mix = g("tmix", 1.0);
-    s.vintage.enabled = on("en_vint", 0.0);
-    s.vintage.mode = match g("vmode", 0.0) as i32 { 0 => VintageMode::Console, 1 => VintageMode::Tube, _ => VintageMode::Tape };
-    s.vintage.drive_db = g("vdrive", 0.0); s.vintage.mix = g("vmix", 1.0);
     s.limiter.enabled = on("en_lim", 0.0);
     s.limiter.push_db = g("push", 0.0); s.limiter.ceiling_db = g("ceil", -1.0); s.limiter.release_ms = g("limrel", 120.0);
     let mut c = Chain::new(fs, SharedMeters::new());
