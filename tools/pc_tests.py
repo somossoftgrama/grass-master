@@ -242,7 +242,7 @@ def t_limiter():
         check(f"limiter ARC {'on' if arc else 'off'}: gain riding, not hard clipping", on < len(a) * 0.002, f"{on} samples on the ceiling ({100 * on / len(a):.3f} %)")
         y = gmbench.render(src, en_glue=0, en_tape=0, en_lim=1, ceil=-1, thrl=-13, arc=arc, limrel=rel_ms)[:, 0]
         la, lo = dbv(rms(a)), dbv(gmbench.rms(y))
-        check(f"limiter ARC {'on' if arc else 'off'}: SoundCraft level agrees with the offline renderer", abs(la - lo) < 0.15, f"SoundCraft {la:.2f} dBFS rms, offline {lo:.2f} dBFS rms (release {rel_ms:.1f} ms)")
+        check(f"limiter ARC {'on' if arc else 'off'}: SoundCraft level agrees with the offline renderer", abs(la - lo) < 0.05, f"SoundCraft {la:.2f} dBFS rms, offline {lo:.2f} dBFS rms (release {rel_ms:.1f} ms)")
 
 
 def t_glue():

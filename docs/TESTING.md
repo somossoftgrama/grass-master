@@ -222,3 +222,19 @@ offline renderer).
 
 Not covered: no comparison with a physical Neve unit, no measurement of the real mid band Q, shelf shape or
 the transformer's frequency dependent distortion (only the published limits).
+
+## Limiter (Waves L2 model)
+
+Tests: `dsp/tests/limiter_l2.rs` (5), the true peak tests in `dsp/tests/dsp.rs`, `tools/bench/limiter_suite.py`
+(results in `tools/bench/results/limiter_after.json`), `tools/pc_tests.py limiter` (SoundCraft against the
+offline renderer on the music stem, ARC on and off, level within 0.05 dB).
+
+| Check | Result |
+|---|---|
+| Latency at 48 kHz | 64 samples |
+| Gain below the threshold (thr -12, ceil 0) | +12.0 dB at -50, -30, -24, -20 dBFS; 9.9 dB at -10, 1.9 dB at -2 (limiting) |
+| Peak after +12 dB push, ceiling -1 dB, music stem | -1.10 dBFS (0.1 dB true peak margin), 0 samples on the ceiling |
+| Manual release 1 / 20 / 100 / 1000 ms | 90 % recovery within 20 % of 2.3 time constants |
+| ARC, 15 ms burst vs 1.5 s part | 42 ms vs 349 ms to 90 % recovery |
+
+Not covered: no comparison with a real L2 (no audio from one); ARC curve is an assumption.

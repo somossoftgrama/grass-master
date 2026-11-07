@@ -133,3 +133,29 @@ bound, so real units may be cleaner. The stage is subtle by design: at normal di
 -6 dBFS, +12 dBu) distortion is about 0.01 %. The way to use it is the input trim.
 Not modelled: the 40 kHz bandwidth limit (above the Nyquist frequency), noise (-83 dBu), crosstalk, the
 pre amp gain structure.
+
+## Limiter: Waves L2 Ultramaximizer (`dsp/src/limiter.rs`)
+
+Sources
+- Waves L2 Ultramaximizer user guide (downloaded to `refs/`): Threshold and Out Ceiling are separate, both 0 to
+  -30 dB; the signal below the threshold gets the constant gain `ceiling - threshold` (pulling the threshold
+  down makes it louder); look ahead peak limiting; Release 0.01 to 1000 ms; ARC (Auto Release Control) picks
+  the release continuously, quick for peak transients and slow for sustained energy, and the guide says to leave
+  it on; the L2 is a brick wall at the ceiling.
+- Waves plugin latency table: the table could not be read from the support page (the figures are in an image
+  or script). The 64 samples at 44.1 and 48 kHz are NOT confirmed by a source I could open.
+
+Modelled
+- Controls: threshold, ceiling (0 to -30 dB), release (0.01 to 1000 ms, skewed knob), ARC on by default.
+- Look ahead 1 ms (48 samples at 48 kHz) with a smoothed minimum window; true peak detector at 8x with 0.1 dB
+  of margin (the ceiling is held at 0.1 dB under the setting). Latency 64 samples at 48 kHz.
+- ARC: the release time constant slides between 250 ms and 5 ms on a log scale, by the share of the current
+  gain reduction that sticks out above a 150 ms average of the reduction (sustained level).
+
+Decision: true peak is kept on purpose. The L2 detects sample peaks, so it lets inter sample peaks through; this
+one does not (a 12 kHz tone with a true peak at -1 dB reads -4.1 dB on a sample meter).
+
+Assumed (no published numbers): the ARC time constants and its sustained/transient rule, the 1 ms lookahead.
+Not modelled: the L2's dither and noise shaping, its exact release law.
+Measured: constant gain below the threshold (thr -12, ceil 0: +12.0 dB from -50 to -20 dBFS); manual release
+90 % recovery = 2.3 time constants within 20 %; ARC after a 15 ms burst 42 ms, after a 1.5 s part 349 ms.
