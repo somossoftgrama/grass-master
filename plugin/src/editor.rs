@@ -435,9 +435,8 @@ pub fn create(params: Arc<GrassParams>, meters: Arc<SharedMeters>) -> Option<Box
                 title_toggle(ui, setter, r_tape, 44.0, "ON", &p.tape_on);
                 let d = !p.tape_on.value();
                 knob(ui, setter, &p.t_drive, "DRIVE", cell(r_tape, 0, 0), false, d);
-                knob(ui, setter, &p.t_tone, "TONE", cell(r_tape, 1, 0), false, d);
-                knob(ui, setter, &p.t_bump, "BUMP", cell(r_tape, 2, 0), false, d);
-                knob(ui, setter, &p.t_mix, "MIX", cell(r_tape, 3, 0), false, d);
+                knob(ui, setter, &p.t_speed, "SPEED", cell(r_tape, 1, 0), false, d);
+                knob(ui, setter, &p.t_mix, "MIX", cell(r_tape, 2, 0), false, d);
 
                 // VINTAGE
                 panel(ui, r_vint, "VINTAGE");

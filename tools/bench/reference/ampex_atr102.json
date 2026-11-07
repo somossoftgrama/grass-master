@@ -1,0 +1,20 @@
+{
+  "datasheet_atr_master_tape": {
+    "source": "ATR Master Tape Specifications (web.archive.org copy of atrtape.com/pdf/ATR Tech Web.pdf). Test recorder Ampex-Aria ATR-102, 30 ips, 185 nWb/m = 0 VU, AES 17.5 us, bias 1.4 dB over at 20 kHz.",
+    "third_harmonic_1khz_percent_by_db_over_operating_level": {"0": 0.032, "6": 0.096, "10": 0.28, "12": 0.49},
+    "max_output_level_3pct_third_harmonic_db": 18,
+    "saturation_output_level_db": {"1khz": 23.5, "10khz": 16.1, "16khz": 15.2},
+    "saturation_definition": "level at which linearity exceeds 1 dB of input signal",
+    "signal_to_noise_db_a_weighted": -68
+  },
+  "endino_atr102_30ips": {
+    "source": "Jack Endino, Response Curves of Analog Recorders (endino.com/graphs), Ampex ATR-102 half inch two track with extended low frequency heads, 30 IPS, red trace.",
+    "method": "Digitised from the GIF: red pixels per column, horizontal grid 2 dB per 33.5 px (+4 dB at y=22), vertical axis log 20 Hz at x=14.5 to 20 kHz at x=352.5. Accuracy about +-0.1 dB.",
+    "db_relative_to_1khz": {"20": -4.31, "25": -2.05, "30": -0.84, "35": -0.39, "40": -0.34, "50": -0.60, "60": -0.36, "70": 0.12, "80": 0.40, "100": 0.18, "120": 0.0, "150": -0.14, "200": -0.30, "300": -0.32, "500": 0.0, "1000": 0.0, "2000": 0.0, "4000": -0.12, "7000": -0.06, "10000": -0.12, "14000": 0.04, "16000": 0.12, "20000": 0.06}
+  },
+  "reported_15ips": {
+    "source": "Gearspace thread 'Ampex ATR 102, Anamod ATS-1, UAD, Waves - Processed Files', one engineer from memory: hardware ATR-102 with 456 at 15 IPS rolls off 1.2 dB at 16 kHz and 3 dB at 20 kHz.",
+    "hf_rolloff_db": {"16000": -1.2, "20000": -3.0},
+    "head_bump": "an octave lower than at 30 ips (Gearspace, engineers); no published ATR-102 measurement found, magnitude and shape assumed"
+  }
+}

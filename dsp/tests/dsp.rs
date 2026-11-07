@@ -81,32 +81,6 @@ fn eq_flat_is_bit_exact_and_bands_hit_their_gain() {
 }
 
 #[test]
-fn tape_is_transparent_at_zero_and_adds_odd_harmonics() {
-    let mut t = Colour::new(FS);
-    t.set(&TapeSettings { drive_db: 0.0, tone_hz: 20000.0, bump_db: 0.0, ..Default::default() }, &VintageSettings::default());
-    let x = sine(1000.0, 0.3, 48000, 0.0);
-    let y: Vec<f64> = x.iter().map(|v| t.process(*v, *v).0).collect();
-    assert!((rms_db(tail(&y)) - rms_db(tail(&x))).abs() < 0.05, "tape at 0 drive is not transparent");
-
-    let thd = |drive: f64| {
-        let mut t = Colour::new(FS);
-        t.set(&TapeSettings { drive_db: drive, tone_hz: 20000.0, ..Default::default() }, &VintageSettings::default());
-        let x = sine(1000.0, 0.3, 96000, 0.0);
-        let y: Vec<f64> = x.iter().map(|v| t.process(*v, *v).0).collect();
-        let y = tail(&y).to_vec();
-        let f1 = goertzel(&y, 1000.0);
-        let h3 = goertzel(&y, 3000.0);
-        let dc = y.iter().sum::<f64>() / y.len() as f64;
-        (lin_to_db(h3 / f1), dc.abs())
-    };
-    let (lo, _) = thd(3.0);
-    let (hi, dc) = thd(12.0);
-    assert!(hi > lo + 3.0, "3rd harmonic should grow with drive: {lo} -> {hi}");
-    assert!(hi > -50.0 && hi < -5.0, "3rd harmonic at 12 dB drive out of range: {hi}");
-    assert!(dc < 1e-3, "DC leak: {dc}");
-}
-
-#[test]
 fn stereo_bass_mono_and_exactness() {
     // out of phase bass collapses to ~nothing, centered content untouched
     let mut st = Stereo::new(FS);

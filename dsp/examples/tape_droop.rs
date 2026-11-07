@@ -7,7 +7,7 @@ fn main() {
     let fs = 48000.0;
     for drive in [0.0, 0.04, 0.06, 0.5, 3.0] {
         let mut t = Colour::new(fs);
-        t.set(&TapeSettings { enabled: true, drive_db: drive, tone_hz: 20000.0, bump_db: 0.0, mix: 1.0 }, &VintageSettings::default());
+        t.set(&TapeSettings { enabled: true, ips: 30.0, drive_db: drive, mix: 1.0 }, &VintageSettings::default());
         let mut row = format!("tape drive {drive:4.2} dB, -50 dBFS tone gain:");
         for f in [1000.0, 4000.0, 8000.0, 12000.0, 16000.0] {
             let n = 96000;

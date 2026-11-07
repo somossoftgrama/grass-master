@@ -4,7 +4,7 @@
 //! Module switches (1 on, 0 off, default on): en_eq en_glue en_tape en_vint en_lim. Defaults: every
 //! module that changes level or tone is neutral (EQ 0 dB, tape and vintage off unless asked).
 //! Keys: trim hpf lf lfhz lmf lmfhz lmfq hmf hmfhz hmfq hf hfhz thr ratio att rel auto makeup mix schp
-//!   drive tone bump tmix vmode(0 console,1 tube,2 tape) vdrive vmix push ceil limrel
+//!   ips drive tmix vmode(0 console,1 tube,2 tape) vdrive vmix push ceil limrel
 //! Prints one line: latency=<samples> fs=<Hz>.
 use grama_dsp::vintage::VintageMode;
 use grama_dsp::{Chain, ChainSettings, SharedMeters};
@@ -64,7 +64,7 @@ fn main() {
     s.glue.makeup_db = g("makeup", 0.0); s.glue.mix = g("mix", 1.0);
     s.glue.sc_hpf_hz = g("schp", 90.0);
     s.tape.enabled = on("en_tape", 0.0);
-    s.tape.drive_db = g("drive", 0.0); s.tape.tone_hz = g("tone", 16000.0); s.tape.bump_db = g("bump", 0.0); s.tape.mix = g("tmix", 1.0);
+    s.tape.ips = g("ips", 15.0); s.tape.drive_db = g("drive", 0.0); s.tape.mix = g("tmix", 1.0);
     s.vintage.enabled = on("en_vint", 0.0);
     s.vintage.mode = match g("vmode", 0.0) as i32 { 0 => VintageMode::Console, 1 => VintageMode::Tube, _ => VintageMode::Tape };
     s.vintage.drive_db = g("vdrive", 0.0); s.vintage.mix = g("vmix", 1.0);

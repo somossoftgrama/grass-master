@@ -266,18 +266,33 @@ def t_glue():
 
 
 def t_tape():
-    def h3(drive):
-        p = P(**{**NEUTRAL, "Tape": 1, "Tape_Drive": lin(drive, 0, 18), "Tape_Tone": 1.0})
-        n = f"t_tape_{int(drive)}"
-        rc, o, t = run_script(n, [imp("sine1k"), ins("sine1k", p), bounce(n + ".wav")])
+    """Ampex style tape. SoundCraft (the installed .clap) against the offline Rust renderer (same dsp crate).
+    Speed is an integer param (plain index: 0 = 15 ips, 1 = 30 ips). 0 VU is -12 dBFS."""
+    sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "bench"))
+    import gmbench
+
+    def pc(stem, speed, drive):
+        n = f"t_tape_{stem}_{speed}_{int(drive)}"
+        p = P(**{**NEUTRAL, "Tape": 1, "Tape_Speed": speed, "Tape_Drive": lin(drive, 0, 18)})
+        rc, o, t = run_script(n, [imp(stem), ins(stem, p), bounce(n + ".wav")])
         need(rc, o, n)
         a, _, _ = fetch(n + ".wav")
-        y = tail(a)
-        return dbv(goertzel(y, 3000) / goertzel(y, 1000)), sum(y) / len(y)
-    lo, _ = h3(3)
-    hi, dc = h3(12)
-    check("tape: 3rd harmonic grows with drive", hi > lo + 3, f"{lo:.1f} dB at 3 dB drive -> {hi:.1f} dB at 12 dB drive")
-    check("tape: harmonic level is musical, no DC leak", -50 < hi < -5 and abs(dc) < 1e-3, f"h3 {hi:.1f} dB, DC {dc:.1e}")
+        return tail(a)
+
+    def off(f, lvl, speed, drive):
+        y = gmbench.render(gmbench.sine(f, lvl, 4.0), en_glue=0, en_tape=1, ips=15 if speed == 0 else 30, drive=drive)[:, 0]
+        return list(y[len(y) // 2:])
+
+    # harmonic content at drive: +16 dB over 0 VU (a -8 dBFS tone and 12 dB of drive)
+    for speed in (0, 1):
+        a, b = pc("sine1k_8", speed, 12), off(1000.0, -8.0, speed, 12)
+        h3a, h3b = dbv(goertzel(a, 3000) / goertzel(a, 1000)), dbv(goertzel(b, 3000) / goertzel(b, 1000))
+        la, lb = dbv(rms(a)), dbv(rms(b))
+        check(f"tape {15 if speed == 0 else 30} ips: SoundCraft agrees with the offline renderer (H3 and level, +16 dB over 0 VU)", abs(h3a - h3b) < 0.5 and abs(la - lb) < 0.1, f"H3 {h3a:.1f} / {h3b:.1f} dBc, level {la:.2f} / {lb:.2f} dBFS")
+    # the machine response changes with the speed: 30 Hz is down more at 30 ips
+    l15, l30 = dbv(rms(pc("sine30", 0, 0))), dbv(rms(pc("sine30", 1, 0)))
+    o15, o30 = dbv(rms(off(30.0, -12.0, 0, 0))), dbv(rms(off(30.0, -12.0, 1, 0)))
+    check("tape: the head bump and low end follow the speed (30 Hz tone, 15 vs 30 ips)", l15 - l30 > 0.8 and abs((l15 - l30) - (o15 - o30)) < 0.2, f"SoundCraft {l15 - l30:.2f} dB, offline {o15 - o30:.2f} dB")
 
 
 def t_eq():

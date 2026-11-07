@@ -42,7 +42,7 @@ fn main() {
     s.glue.attack_ms = g("att", 10.0); s.glue.release_ms = g("rel", 300.0);
     s.glue.makeup_db = g("makeup", 0.0); s.glue.mix = g("mix", 1.0);
     s.glue.sc_hpf_hz = g("schp", 90.0);
-    s.tape.drive_db = g("drive", 0.0); s.tape.bump_db = g("bump", 0.0);
+    s.tape.enabled = kv.contains_key("drive"); s.tape.drive_db = g("drive", 0.0);
     s.limiter.push_db = g("push", 0.0); s.limiter.ceiling_db = g("ceil", -1.0); s.limiter.release_ms = g("limrel", 120.0);
     let sh = SharedMeters::new();
     let mut c = Chain::new(fs, sh);

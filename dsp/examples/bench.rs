@@ -7,7 +7,7 @@ fn main() {
     let mut s = ChainSettings::default();
     s.eq.lf_db = 2.0; s.eq.lmf_db = -1.5; s.eq.hmf_db = 1.5; s.eq.hf_db = 2.0;
     s.glue.threshold_db = -18.0; s.glue.mix = 0.6;
-    s.tape.drive_db = 6.0; s.tape.bump_db = 1.5; s.tape.tone_hz = 14000.0;
+    s.tape.enabled = true; s.tape.drive_db = 6.0;
     s.limiter.push_db = 6.0;
     if vintage {
         s.vintage = grama_dsp::vintage::VintageSettings { enabled: true, mode: grama_dsp::vintage::VintageMode::Tape, drive_db: 8.0, mix: 1.0 };

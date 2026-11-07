@@ -176,3 +176,24 @@ Static curve, 1 kHz tone, threshold 0 (onset at -18 dBFS), gain in dB at -31 / -
 Not covered: no comparison with a physical SSL unit or its published measurements, only with the
 published specifications and documented behaviour. The editor with the switch knobs (drag steps
 through the positions) compiled and passed clap-validator but has not been tried by hand yet.
+
+## Tape: Ampex ATR-102 model
+
+Model, sources and assumptions: `docs/HARDWARE_REFERENCES.md`. Tests: `dsp/tests/ampex.rs` (6 tests),
+`tools/bench/tape_suite.py` (results in `tools/bench/results/tape_ampex_after.json`),
+`tools/pc_tests.py tape` (SoundCraft on Windows against the offline renderer). 0 VU = -12 dBFS.
+
+| Check | Result |
+|---|---|
+| Third harmonic, 1 kHz, 30 ips, at 0 / +6 / +10 / +12 / +18 dB (data sheet 0.032 / 0.096 / 0.28 / 0.49 / 3 %) | 0.025 / 0.112 / 0.302 / 0.495 / 2.14 % |
+| 1 dB compression, 1 / 10 / 16 kHz (data sheet 23.5 / 16.1 / 15.2 dB) | +20.75 / +13.25 / +12.25 dB (gaps 7.5 and 1.0 dB against 7.4 and 0.9) |
+| 30 ips response against the digitised ATR-102 curve, 20 Hz to 20 kHz | within 0.45 dB at 13 test points (test); 20 / 25 / 30 / 80 Hz: -4.07 / -2.15 / -1.19 / +0.39 dB |
+| 15 ips top end, 16 / 20 kHz (reported -1.2 / -3 dB) | -1.21 / -3.01 dB |
+| 15 ips head bump | at 44 Hz, against 87 Hz at 30 ips |
+| Small signal gain with 0 / 6 / 12 dB of drive | within 0.1 dB of unity (level matched) |
+| Overdrive | the output holds at +40 dB, it does not fall back |
+| Aliasing (6 kHz at +9 dB, 10 kHz at +6 dB, 3.1 kHz at +12 dB over 0 VU) | worst non harmonic component -97 dBc |
+| CPU, whole chain with tape on | about 3.8 % of one core |
+
+Not covered: no comparison with a physical ATR-102 at 15 ips (no published measurement found), no hysteresis,
+wow and flutter or noise.

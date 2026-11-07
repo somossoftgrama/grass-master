@@ -126,7 +126,7 @@ fn tube_is_even_harmonic_tape_stage_is_odd() {
     assert!(h2 > h3 + 6.0, "tube: H2 {h2} must beat H3 {h3} by 6 dB");
     // the existing tape stage for contrast: odd dominated
     let mut t = Colour::new(FS);
-    t.set(&TapeSettings { enabled: true, drive_db: 6.0, tone_hz: 20000.0, bump_db: 0.0, mix: 1.0 }, &VintageSettings::default());
+    t.set(&TapeSettings { enabled: true, ips: 30.0, drive_db: 6.0, mix: 1.0 }, &VintageSettings::default());
     let mut z: Vec<f64> = x.iter().map(|s| t.process(*s, *s).0).collect();
     z.drain(..24_000);
     let (t2, t3) = (lin_to_db(goertzel(&z, 2000.0)), lin_to_db(goertzel(&z, 3000.0)));

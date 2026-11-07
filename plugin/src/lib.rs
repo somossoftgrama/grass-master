@@ -143,10 +143,8 @@ pub struct GrassParams {
     pub tape_on: BoolParam,
     #[id = "t_drive"]
     pub t_drive: FloatParam,
-    #[id = "t_tone"]
-    pub t_tone: FloatParam,
-    #[id = "t_bump"]
-    pub t_bump: FloatParam,
+    #[id = "t_speed"]
+    pub t_speed: IntParam,
     #[id = "t_mix"]
     pub t_mix: FloatParam,
     // vintage
@@ -210,10 +208,9 @@ impl Default for GrassParams {
                     if t.eq_ignore_ascii_case("off") { Some(20.0) } else { t.parse::<f32>().ok() }
                 })),
 
-            tape_on: BoolParam::new("Tape", true),
+            tape_on: BoolParam::new("Tape", false),
             t_drive: db_param("Tape Drive", 0.0, 0.0, 18.0),
-            t_tone: hz_param("Tape Tone", 16000.0, 3000.0, 20000.0),
-            t_bump: db_param("Tape Bump", 0.0, 0.0, 4.0),
+            t_speed: stop_param("Tape Speed", 0, &["15 ips", "30 ips"]),
             t_mix: pct_param("Tape Mix", 1.0, 1.0),
             vint_on: BoolParam::new("Vintage", false),
             vint_mode: EnumParam::new("Vintage Mode", VintageVoice::Console),
@@ -287,9 +284,8 @@ impl GrassMaster {
             },
             tape: TapeSettings {
                 enabled: p.tape_on.value(),
+                ips: grama_dsp::tape::SPEEDS_IPS[stop(&p.t_speed, 1)],
                 drive_db: f(&p.t_drive),
-                tone_hz: f(&p.t_tone),
-                bump_db: f(&p.t_bump),
                 mix: f(&p.t_mix),
             },
             vintage: VintageSettings {

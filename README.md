@@ -3,7 +3,7 @@
 A classic mastering chain as a CLAP plugin, built for indie, blues and rock and roll records that
 should not sound ultra polished. Light on CPU and predictable.
 
-Signal flow: input trim and bass cut, 4 band EQ, glue compressor with parallel mix, tape saturation,
+Signal flow: input trim and bass cut, 4 band EQ, SSL G style glue compressor, Ampex ATR-102 style tape (15 or 30 ips),
 an optional Vintage colour stage (Console, Tube or Tape voicing), stereo width with mono bass, look ahead limiter with ceiling, and meters (sample peak, true peak,
 RMS, LUFS momentary / short term / integrated, correlation, gain reduction).
 

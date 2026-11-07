@@ -44,3 +44,40 @@ Assumed (not published)
   (UAD added it, default off).
 
 Measured results: see `docs/TESTING.md` (section Glue) and `tools/bench/results/`.
+
+## Tape: Ampex ATR-102 (`dsp/src/tape.rs`)
+
+Sources (data in `tools/bench/reference/ampex_atr102.json`)
+- ATR Master Tape Specifications (atrtape.com, web.archive.org copy), recording performance of the
+  Ampex-Aria ATR-102 at 30 ips with 185 nWb/m = 0 VU: third harmonic of a 1 kHz tone 0.032 %, 0.096 %,
+  0.28 %, 0.49 % at 0, +6, +10, +12 dB over operating level; 3 % at +18 dB; saturation output level (linearity
+  within 1 dB) 23.5 dB at 1 kHz, 16.1 dB at 10 kHz, 15.2 dB at 16 kHz.
+- Jack Endino, "Response Curves of Analog Recorders" (endino.com/graphs): measured ATR-102 half inch with
+  extended low frequency heads at 30 ips. Digitised from the image (red trace, +-0.1 dB): roll off below
+  40 Hz (-0.84 dB at 30 Hz, -2.05 at 25, -4.31 at 20), +0.4 dB at 80 Hz, a 0.3 dB dip near 200 Hz, flat to 20 kHz.
+- UAD Ampex ATR-102 manual: the emulation works at an internal level of -12 dBFS = 0 dB on the meters.
+- Gearspace (ATR-102 15 vs 30 ips, UAD/Anamod comparison thread): at 15 ips the head bump is an octave lower
+  and the top is less extended; one engineer reports -1.2 dB at 16 kHz and -3 dB at 20 kHz on a hardware
+  ATR-102 with 456 at 15 ips.
+- Chowdhury, "Real-time Physical Modelling for Analog Tape Machines" (DAFx-19): playback loss terms and the
+  Jiles-Atherton hysteresis model (not used here, see below).
+
+Modelled
+- Record shelf (+8.4 dB at 6 kHz) before the curve and its exact inverse after it: the highs saturate 7.4 to
+  8.3 dB earlier (data sheet) and the small signal response stays flat.
+- Memoryless curve `x / (1 + |x|^p)^(q/p)`, p = 2.17, q = 1.8, fitted to the third harmonic data
+  (`tools/bench/fit_tape_curve.py`). The output holds beyond the peak of the curve.
+- Machine response at 30 ips: highpass, bump and dip fitted to the digitised curve (rms error 0.19 dB).
+- 15 ips: bump an octave lower, highpass at half the frequency, 2nd order low pass at 20 kHz (-1.5 dB at
+  16 kHz, -3 dB at 20 kHz).
+- 0 VU = -12 dBFS. The drive control raises the record level above 0 VU; the output is level matched at
+  small signals.
+
+Assumed or not modelled
+- 15 ips low end (bump height 1.0 dB at 44 Hz, highpass 11 Hz, dip at 85 Hz): no published ATR-102 measurement
+  was found.
+- A static curve cannot reproduce both 3 % third harmonic at +18 dB and only 1 dB of compression at +23.5 dB
+  (that needs hysteresis). The fit favours the distortion data: third harmonic is within about 25 % up to +12 dB
+  and 29 % low at +18 dB, and 1 dB compression happens 2 to 3 dB earlier than the data sheet.
+- Hysteresis memory, wow and flutter (0.02 %), tape noise (-68 dB), bias, even harmonics and the mid
+  bump some emulations show at 15 ips are not modelled.
