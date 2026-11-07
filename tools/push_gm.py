@@ -22,17 +22,27 @@ for f in files:
     except UnicodeDecodeError:
         upserts.append({"path": f, "content": base64.b64encode(raw).decode("ascii"), "encoding": "base64"})
 
+# files that exist on GitHub but were removed locally must be deleted in the same commit
+deletes = []
+if want == "all":
+    rt = sp.run(["composio", "execute", "GITHUB_GET_A_TREE", "-d", json.dumps({"owner": OWNER, "repo": REPO, "tree_sha": "main", "recursive": "1"}), "--account", ACCT], capture_output=True, text=True)
+    try:
+        tree = json.loads(rt.stdout)["data"]["tree"]
+        deletes = sorted(t["path"] for t in tree if t["type"] == "blob" and t["path"] not in set(files))
+    except Exception as e:
+        print("could not read the remote tree, no deletes:", e)
+
 msg = custom or {
     "main": "Initial commit: Grass Master DSP core and CLAP wrapper",
     "workflow": "Add CI: build, test and validate on Windows and Linux",
     "all": "Initial commit: Grass Master",
 }[want]
-args = {"owner": OWNER, "repo": REPO, "branch": "main", "message": msg, "upserts": upserts}
+args = {"owner": OWNER, "repo": REPO, "branch": "main", "message": msg, "upserts": upserts, "deletes": deletes}
 p = os.path.join(os.path.expanduser(os.environ.get("GM_WORK", "~/gm-work")), "push_args.json")
 with open(p, "w", encoding="utf-8") as fh:
     json.dump(args, fh)
 os.chmod(p, 0o600)
-print("files:", len(upserts), [u["path"] for u in upserts])
+print("files:", len(upserts), "deletes:", deletes)
 
 r = sp.run(["composio", "execute", "GITHUB_COMMIT_MULTIPLE_FILES", "-d", "@" + p, "--account", ACCT],
            capture_output=True, text=True)
