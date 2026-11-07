@@ -40,6 +40,10 @@ fn ms_param(name: &str, default: f32, min: f32, max: f32) -> FloatParam {
 fn stop_param(name: &str, default: i32, labels: &'static [&'static str]) -> IntParam {
     IntParam::new(name, default, IntRange::Linear { min: 0, max: labels.len() as i32 - 1 })
         .with_value_to_string(Arc::new(move |v| labels[(v.max(0) as usize).min(labels.len() - 1)].to_string()))
+        .with_string_to_value(Arc::new(move |t| {
+            let t = t.trim();
+            labels.iter().position(|l| l.eq_ignore_ascii_case(t)).map(|i| i as i32).or_else(|| t.parse::<i32>().ok())
+        }))
 }
 fn stop(p: &IntParam, max: usize) -> usize {
     (p.value().max(0) as usize).min(max)
@@ -200,7 +204,11 @@ impl Default for GrassParams {
             g_auto: BoolParam::new("Glue Auto Release", false),
             g_makeup: db_param("Glue Makeup", 0.0, 0.0, 20.0),
             g_mix: pct_param("Glue Mix", 1.0, 1.0),
-            g_schp: hz_param("Glue Sidechain HPF", 20.0, 20.0, 300.0).with_value_to_string(Arc::new(|v| if v <= 20.5 { "Off".to_string() } else { format!("{v:.0}") })),
+            g_schp: hz_param("Glue Sidechain HPF", 20.0, 20.0, 300.0).with_value_to_string(Arc::new(|v| if v <= 20.5 { "Off".to_string() } else { format!("{v:.0}") }))
+                .with_string_to_value(Arc::new(|t| {
+                    let t = t.trim().trim_end_matches("Hz").trim();
+                    if t.eq_ignore_ascii_case("off") { Some(20.0) } else { t.parse::<f32>().ok() }
+                })),
 
             tape_on: BoolParam::new("Tape", true),
             t_drive: db_param("Tape Drive", 0.0, 0.0, 18.0),
