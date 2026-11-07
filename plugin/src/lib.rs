@@ -37,6 +37,17 @@ fn ms_param(name: &str, default: f32, min: f32, max: f32) -> FloatParam {
         .with_value_to_string(formatters::v2s_f32_rounded(1))
 }
 /// A knob with fixed positions (an SSL style switch). The host sees an integer index.
+/// Local screenshots only: with the standalone feature and GRASS_DEMO_EQ set, a few controls start away from
+/// their defaults so the picture shows the EQ curve. In the CLAP build this is always `normal`.
+#[allow(unused_variables)]
+fn demo(shown: f32, normal: f32) -> f32 {
+    #[cfg(feature = "standalone")]
+    if std::env::var("GRASS_DEMO_EQ").is_ok() {
+        return shown;
+    }
+    normal
+}
+
 fn stop_param(name: &str, default: i32, labels: &'static [&'static str]) -> IntParam {
     IntParam::new(name, default, IntRange::Linear { min: 0, max: labels.len() as i32 - 1 })
         .with_value_to_string(Arc::new(move |v| labels[(v.max(0) as usize).min(labels.len() - 1)].to_string()))
@@ -146,14 +157,14 @@ impl Default for GrassParams {
             hpf_hz: hz_param("Bass Cut Freq", 30.0, 10.0, 150.0),
 
             eq_on: BoolParam::new("EQ", true),
-            lf_db: db_param("LF Gain", 0.0, -16.0, 16.0),
+            lf_db: db_param("LF Gain", demo(5.0, 0.0), -16.0, 16.0),
             lf_hz: stop_param("LF Freq", 1, &["35 Hz", "60 Hz", "110 Hz", "220 Hz"]),
-            mid_db: db_param("Mid Gain", 0.0, -18.0, 18.0),
-            mid_hz: stop_param("Mid Freq", 2, &["0.36 kHz", "0.7 kHz", "1.6 kHz", "3.2 kHz", "4.8 kHz", "7.2 kHz"]),
+            mid_db: db_param("Mid Gain", demo(-3.0, 0.0), -18.0, 18.0),
+            mid_hz: stop_param("Mid Freq", demo(3.0, 2.0) as i32, &["0.36 kHz", "0.7 kHz", "1.6 kHz", "3.2 kHz", "4.8 kHz", "7.2 kHz"]),
             mid_hiq: BoolParam::new("Mid Hi Q", false),
-            hf_db: db_param("HF Gain", 0.0, -16.0, 16.0),
+            hf_db: db_param("HF Gain", demo(4.0, 0.0), -16.0, 16.0),
             hf_hz: stop_param("HF Freq", 1, &["10 kHz", "12 kHz", "16 kHz"]),
-            eq_hpf: stop_param("EQ High Pass", 0, &["Off", "45 Hz", "70 Hz", "160 Hz", "360 Hz"]),
+            eq_hpf: stop_param("EQ High Pass", demo(1.0, 0.0) as i32, &["Off", "45 Hz", "70 Hz", "160 Hz", "360 Hz"]),
             eq_lpf: stop_param("EQ Low Pass", 0, &["Off", "18 kHz", "14 kHz", "10 kHz", "8 kHz", "6 kHz"]),
 
             glue_on: BoolParam::new("Glue", true),
@@ -170,7 +181,7 @@ impl Default for GrassParams {
                     if t.eq_ignore_ascii_case("off") { Some(20.0) } else { t.parse::<f32>().ok() }
                 })),
 
-            tape_on: BoolParam::new("Tape", false),
+            tape_on: BoolParam::new("Tape", demo(1.0, 0.0) > 0.5),
             t_drive: db_param("Tape Drive", 0.0, 0.0, 18.0),
             t_speed: stop_param("Tape Speed", 0, &["15 ips", "30 ips"]),
             t_mix: pct_param("Tape Mix", 1.0, 1.0),
