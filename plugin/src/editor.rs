@@ -270,6 +270,31 @@ fn vu(ui: &egui::Ui, rect: Rect, title: &str, value: f32, max: f32, key: &str) {
     p.rect_stroke(rect, 4.0, Stroke::new(2.0, Color32::from_rgb(60, 48, 34)), StrokeKind::Inside);
 }
 
+/// EQ response curve, 20 Hz to 20 kHz, +-18 dB, computed from the same filters the audio uses.
+fn eq_curve(ui: &egui::Ui, rect: Rect, s: &grama_dsp::eq::EqSettings) {
+    let p = ui.painter();
+    p.rect_filled(rect, 3.0, LCD_BG);
+    p.rect_stroke(rect, 3.0, Stroke::new(1.0, Color32::from_rgb(60, 62, 48)), StrokeKind::Inside);
+    let x_of = |f: f64| rect.min.x + rect.width() * ((f / 20.0).ln() / (1000.0f64).ln()) as f32;
+    let y_of = |db: f64| rect.center().y - rect.height() * 0.5 * (db / 18.0).clamp(-1.0, 1.0) as f32 * 0.92;
+    let grid = Stroke::new(1.0, LCD_FG.gamma_multiply(0.12));
+    for f in [100.0, 1000.0, 10000.0] {
+        p.line_segment([Pos2::new(x_of(f), rect.min.y), Pos2::new(x_of(f), rect.max.y)], grid);
+    }
+    p.line_segment([Pos2::new(rect.min.x, y_of(0.0)), Pos2::new(rect.max.x, y_of(0.0))], Stroke::new(1.0, LCD_FG.gamma_multiply(0.3)));
+    let n = rect.width() as usize;
+    let pts: Vec<Pos2> = (0..=n)
+        .map(|i| {
+            let f = 20.0 * (1000.0f64).powf(i as f64 / n as f64);
+            Pos2::new(rect.min.x + i as f32, y_of(grama_dsp::eq::response_db(s, 48000.0, f)))
+        })
+        .collect();
+    p.with_clip_rect(rect).add(Shape::line(pts, Stroke::new(1.6, if s.enabled { LCD_FG } else { LCD_FG.gamma_multiply(0.35) })));
+    for (f, t) in [(100.0, "100"), (1000.0, "1k"), (10000.0, "10k")] {
+        p.text(Pos2::new(x_of(f) + 2.0, rect.max.y - 7.0), Align2::LEFT_CENTER, t, FontId::proportional(8.0), DIM.gamma_multiply(0.7));
+    }
+}
+
 fn lcd(ui: &egui::Ui, rect: Rect, label: &str, text: &str, color: Color32) {
     let p = ui.painter();
     p.rect_filled(rect, 3.0, LCD_BG);
@@ -378,7 +403,7 @@ pub fn create(params: Arc<GrassParams>, meters: Arc<SharedMeters>) -> Option<Box
                 button(ui, setter, cell(r_input, 0, 2), "BASS CUT", &p.hpf_on);
 
                 // EQ
-                panel(ui, r_eq, "EQ");
+                panel(ui, r_eq, "EQ  NEVE 1084 STYLE");
                 title_toggle(ui, setter, r_eq, 44.0, "ON", &p.eq_on);
                 let d = !p.eq_on.value();
                 knob(ui, setter, &p.lf_db, "LF GAIN", cell(r_eq, 0, 0), true, d);
@@ -389,10 +414,21 @@ pub fn create(params: Arc<GrassParams>, meters: Arc<SharedMeters>) -> Option<Box
                 knob(ui, setter, &p.mid_hz, "MID FREQ", cell(r_eq, 1, 1), false, d);
                 knob(ui, setter, &p.hf_hz, "HF FREQ", cell(r_eq, 2, 1), false, d);
                 knob(ui, setter, &p.eq_lpf, "LOW PASS", cell(r_eq, 3, 1), false, d);
-                button(ui, setter, cell(r_eq, 1, 2), "HI Q", &p.mid_hiq);
-                ui.painter().text(cell(r_eq, 0, 2).center(), Align2::CENTER_CENTER, "SHELF", FontId::proportional(10.0), DIM.gamma_multiply(0.5));
-                ui.painter().text(cell(r_eq, 2, 2).center(), Align2::CENTER_CENTER, "SHELF", FontId::proportional(10.0), DIM.gamma_multiply(0.5));
-                ui.painter().text(cell(r_eq, 3, 2).center(), Align2::CENTER_CENTER, "NEVE 1084", FontId::proportional(9.5), DIM.gamma_multiply(0.5));
+                button(ui, setter, cell(r_eq, 3, 2), "MID HI Q", &p.mid_hiq);
+                let es = grama_dsp::eq::EqSettings {
+                    enabled: p.eq_on.value(),
+                    lf_db: p.lf_db.value() as f64,
+                    lf_hz: grama_dsp::eq::LF_HZ[p.lf_hz.value().clamp(0, 3) as usize],
+                    mid_db: p.mid_db.value() as f64,
+                    mid_hz: grama_dsp::eq::MID_HZ[p.mid_hz.value().clamp(0, 5) as usize],
+                    mid_hiq: p.mid_hiq.value(),
+                    hf_db: p.hf_db.value() as f64,
+                    hf_hz: grama_dsp::eq::HF_HZ[p.hf_hz.value().clamp(0, 2) as usize],
+                    hpf_hz: match p.eq_hpf.value().clamp(0, 4) { 0 => 0.0, i => grama_dsp::eq::HPF_HZ[i as usize - 1] },
+                    lpf_hz: match p.eq_lpf.value().clamp(0, 5) { 0 => 0.0, i => grama_dsp::eq::LPF_HZ[i as usize - 1] },
+                };
+                let cr = Rect::from_min_max(cell(r_eq, 0, 2).min + vec2(0.0, 10.0), cell(r_eq, 2, 2).max - vec2(0.0, 14.0));
+                eq_curve(ui, cr, &es);
 
                 // GLUE
                 panel(ui, r_glue, "GLUE COMPRESSOR");
@@ -419,9 +455,9 @@ pub fn create(params: Arc<GrassParams>, meters: Arc<SharedMeters>) -> Option<Box
 
                 // ERA CONSOLE (fixed, no controls)
                 panel(ui, r_vint, "ERA CONSOLE");
-                for (i, line) in ["1970s transformer", "console path,", "always on.", "Push it with TRIM."].iter().enumerate() {
+                for (i, line) in ["1970s console path", "transformer + class A", "always on, no controls", "drive it with TRIM"].iter().enumerate() {
                     ui.painter().text(
-                        Pos2::new(r_vint.center().x, r_vint.min.y + TITLE_H + 24.0 + i as f32 * 15.0),
+                        Pos2::new(r_vint.center().x, r_vint.min.y + TITLE_H + 30.0 + i as f32 * 16.0),
                         Align2::CENTER_CENTER,
                         *line,
                         FontId::proportional(10.0),

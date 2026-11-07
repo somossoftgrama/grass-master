@@ -1,11 +1,42 @@
 # Testing Grass Master
 
-Every claim below was measured. The bounce and editor numbers come from the runs of 4 to 5 November 2026
-on build `5787711`; the limiter and true peak numbers are from build `35bb15e` (Windows x64 `.clap`,
-SHA-256 `1d485f9f0d6d4d02d4c8d427ebc41187b18866f14ea35ea62969cc2dab1d4b60`), after which the 16 bounce
-checks were run again (16 of 16 passed).
+Every claim below was measured. This file has a current part (the hardware adaptation of 7 November 2026,
+sections "Glue", "Tape", "EQ and Era Console", "Limiter") and an older part (the first beta, 4 to 5
+November, sections marked historical). Where the two disagree, the current part wins.
 
-## Layers
+## Current state (7 November 2026)
+
+- `cargo test -p grama-dsp --release`: all pass (glue 10, tape 6, EQ 6, Era 5, colour 4, limiter 5, plus the
+  general DSP tests with the true peak limiter checks).
+- CI (Linux and Windows): build, DSP tests and `clap-validator` green on every commit listed in the
+  vault runbook.
+- Bounce tests in SoundCraft on Windows (`tools/pc_tests.py`): 27 of 27 checks, listed below. Each one
+  compares the installed `.clap` with the offline renderer of the same DSP (`dsp/examples/render.rs`).
+- Not tested by a machine: listening against a real console, tape machine or L2 (no audio of those units
+  was available), mouse use of the new EQ panel, the switch knobs and the ARC button, high DPI, Shift for
+  fine adjustment.
+
+| Check (SoundCraft against the offline renderer unless said) | Result |
+|---|---|
+| Scan finds the plugin | found |
+| Output aligned with the dry signal (plugin reports 103 samples) | lag 0 |
+| Era Console only: level within 0.15 dB of dry | -0.018 dB |
+| Limiter, ARC on and off: +12 dB push, ceiling -1 dB, music stem | peak -1.100 dBFS, 0 samples on the ceiling |
+| Limiter level against the renderer, ARC on / off | -6.82 / -6.79 dBFS rms, both identical to the renderer |
+| Glue 2:1, 4:1, 10:1, -12 dBFS tone | 1.93 / 4.38 / 5.50 dB of reduction, identical to the renderer |
+| Glue 50 % parallel mix | between dry and wet |
+| Tape 15 and 30 ips: H3 and level at +16 dB over 0 VU | -37.6 dBc and -11.4 dBFS, identical |
+| Tape: bass follows the speed (30 Hz, 15 against 30 ips) | 1.18 dB, identical |
+| EQ: +12 dB low shelf, +12 dB mid bell, 160 Hz high pass | 11.95 / 5.16 / -43.66 dB (renderer 11.99 / 5.16 / -43.62) |
+| Mono bass removes an out of phase 50 Hz | -15.0 dBFS off, -45.4 dBFS on |
+| Save and reopen a session | identical audio |
+| Custom ceiling respected after the whole chain | peak -5.28 dBFS (the chain also trims and compresses) |
+| Bypass | identical audio, max difference 0.0 |
+| Era Console pushed +12 dB, 1 kHz and 30 Hz | H2 and H3 identical to the renderer (-72.0 / -67.5 and -76.0 / -62.5 dBc) |
+| Era Console harmonic content at +22 dBu | THD 0.049 % |
+| Speed: 20 s bounce with the full chain | 3.2 s wall clock including ssh |
+
+## Layers (historical, first beta)
 
 | Layer | Where it runs | What it proves |
 |---|---|---|
@@ -15,7 +46,7 @@ checks were run again (16 of 16 passed).
 | Bounce tests (`tools/pc_tests.py`) | Windows PC, SoundCraft engine | The installed `.clap` inside a real DAW engine, measured on the rendered audio |
 | Editor tests (`tools/pc_gui.py`, `tools/windows/input.ps1`) | Windows PC, SoundCraft desktop app | The editor opens, draws, and answers real mouse input |
 
-## Bounce tests in SoundCraft on Windows (16 of 16 passed)
+## Bounce tests in SoundCraft on Windows (historical: first beta, 16 of 16 passed)
 
 Test audio: a 20 s deterministic mix (kick, bass, chords, hats, peak -0.5 dBFS) plus calibrated tones
 (`tools/pctest_gen.py`). Every check reads the rendered WAV, not the screen.
@@ -53,7 +84,7 @@ The ceiling itself is covered by the limiter test above.
 - Not tested: Shift for fine adjustment, keyboard focus, resizing, high DPI, closing and reopening the
   window many times, and two instances at once.
 
-## True peak (build `35bb15e`)
+## True peak (build `35bb15e`, still valid: the detector was kept)
 
 The limiter used to look only at sample peaks. On a real mix (The Peacemakers, no master chain, peaks at
 +2.4 dBFS going in) a -1 dB ceiling gave -0.55 dBTP, so 0.45 dB leaked between samples. The limiter now
@@ -132,7 +163,7 @@ process started over SSH cannot reach the desktop: one runs `tools/windows/launc
 - Never run a test display on `:99` if a remote desktop service owns it.
 - Do not use `pkill -f` inside a script: it matches its own shell.
 
-## Vintage stage (build `118c5ca`)
+## Vintage stage (historical: removed on 7 November 2026, replaced by the Era Console)
 
 Bounce tests on Windows, 7 of 7 (23 of 23 for the whole bench):
 

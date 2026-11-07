@@ -3,24 +3,37 @@
 A classic mastering chain as a CLAP plugin, built for indie, blues and rock and roll records that
 should not sound ultra polished. Light on CPU and predictable.
 
-Signal flow: input trim and bass cut, a fixed 1970s console stage (Era Console), Neve 1084 style EQ, SSL G style glue compressor, Ampex ATR-102 style tape (15 or 30 ips),
-stereo width with mono bass, look ahead limiter with ceiling, and meters (sample peak, true peak,
-RMS, LUFS momentary / short term / integrated, correlation, gain reduction).
+Signal flow: input trim and bass cut, a fixed 1970s console stage (Era Console), a Neve 1084 style EQ,
+an SSL 4000 G style glue compressor, Ampex ATR-102 style tape (15 or 30 ips), stereo width with mono
+bass, a Waves L2 style look ahead limiter (true peak, ARC), and meters (sample peak, true peak, RMS,
+LUFS momentary / short term / integrated, correlation, gain reduction).
+
+![Grass Master editor](docs/grass-master-ui.png)
+
+| Stage | Model of | Controls |
+|---|---|---|
+| Input | none (trim and high pass) | trim, bass cut and its frequency |
+| Era Console | Neve 1970s console path (transformer, class A) | none: always on, drive it with TRIM |
+| EQ | Neve 1084 | LF shelf (35, 60, 110, 220 Hz), one mid bell (0.36 to 7.2 kHz, Hi Q), HF shelf (10, 12, 16 kHz), high pass 45 to 360 Hz, low pass 6 to 18 kHz, response curve |
+| Glue | SSL 4000 G bus compressor | threshold, ratio 2/4/10, attack 0.1 to 30 ms, release 0.1 to 1.2 s or Auto, makeup, mix, sidechain high pass |
+| Tape | Ampex ATR-102 | drive, speed 15 or 30 ips, mix (off by default) |
+| Stereo | none | width, mono bass below a frequency |
+| Limiter | Waves L2 Ultramaximizer, with true peak detection | threshold, ceiling, release 0.01 to 1000 ms, ARC |
+
+The models follow published specifications and measured curves (manuals, schematics, data sheets), not
+the audio of the real units. `docs/HARDWARE_REFERENCES.md` lists, for every stage, the sources, what is
+modelled and what is only assumed. Read it before trusting a number.
 
 - Format: CLAP (stereo effect). No VST3, so no GPL licensing issues.
-- Latency: 151 samples (about 3.1 ms at 48 kHz), reported to the host: 112 for the limiter look ahead and
-  true peak detector, 39 for the 2x oversampler of the colour stage. It is constant, so switching stages
+- Latency: 103 samples (about 2.1 ms at 48 kHz), reported to the host: 64 for the limiter look ahead and
+  true peak detector, 39 for the 2x oversampler of the colour stages. It is constant, so switching stages
   never moves the audio.
 - CPU: about 4.5 % of one core at 48 kHz with everything on (measured with `dsp/examples/bench.rs`).
-- Tested: DSP unit tests (`cargo test -p grama-dsp`) and `clap-validator` on Windows and Linux in CI.
-
-## Era Console
-
-A fixed Neve style transformer and class A stage, always on, with no controls. It is clean at normal
-levels (about 0.03 % distortion at +20 dBu) and gets harder when the input trim pushes it toward the
-+26 dBu clip point. See `docs/HARDWARE_REFERENCES.md`.
-
-![Grass Master editor in SoundCraft on Windows](docs/grass-master-ui-windows.png)
+- Tested: DSP unit tests (`cargo test -p grama-dsp`), `clap-validator` on Windows and Linux in CI, and
+  bounce tests inside SoundCraft on Windows that compare the plugin with an offline renderer of the
+  same DSP (`tools/pc_tests.py`).
+- Sessions saved with builds before the hardware adaptation sound different: Vintage and the four band
+  EQ are gone, and several knobs became switch positions.
 
 ## Build
 
@@ -42,18 +55,17 @@ Copy `grass-master.clap` to `%COMMONPROGRAMFILES%\CLAP` (all users) or
 
 ## Status
 
-Beta. The editor (egui, 960x540) has a vintage look: hand drawn knobs (drag, Shift for fine, wheel,
-double click to reset), LED toggles per module, VU needles for glue and limiter gain reduction, LCD
-readouts for LUFS (integrated, short term, momentary), true peak and RMS, LED ladders and a
-correlation bar. The standalone build (`--features standalone`) is for local screenshots only and is
-never part of the release.
+Beta. The editor (egui, 960x680) has a vintage look: hand drawn knobs (drag, Shift for fine, wheel,
+double click to reset; switch knobs step one position per 24 px of drag), LED toggles per module, an EQ
+response curve, VU needles for glue and limiter gain reduction, LCD readouts for LUFS (integrated, short
+term, momentary), true peak and RMS, LED ladders and a correlation bar. The standalone build
+(`--features standalone`) is for local screenshots only and is never part of the release.
 
 ## Documentation
 
 - [docs/TESTING.md](docs/TESTING.md): what was tested, how, and the measured results (and the gaps).
+- [docs/HARDWARE_REFERENCES.md](docs/HARDWARE_REFERENCES.md): the hardware each stage follows, the sources, what is modelled and what is assumed.
 - [docs/DEVELOPMENT.md](docs/DEVELOPMENT.md): layout, the nih-plug patch, local screenshots, release checklist.
-
-![Grass Master editor inside SoundCraft on Windows](docs/grass-master-ui-windows.png)
 
 ## License
 

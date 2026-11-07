@@ -164,7 +164,7 @@ impl Default for GrassParams {
             g_auto: BoolParam::new("Glue Auto Release", false),
             g_makeup: db_param("Glue Makeup", 0.0, 0.0, 20.0),
             g_mix: pct_param("Glue Mix", 1.0, 1.0),
-            g_schp: hz_param("Glue Sidechain HPF", 20.0, 20.0, 300.0).with_value_to_string(Arc::new(|v| if v <= 20.5 { "Off".to_string() } else { format!("{v:.0}") }))
+            g_schp: hz_param("Glue Sidechain HPF", 20.0, 20.0, 300.0).with_unit("").with_value_to_string(Arc::new(|v| if v <= 20.5 { "Off".to_string() } else { format!("{v:.0} Hz") }))
                 .with_string_to_value(Arc::new(|t| {
                     let t = t.trim().trim_end_matches("Hz").trim();
                     if t.eq_ignore_ascii_case("off") { Some(20.0) } else { t.parse::<f32>().ok() }

@@ -56,7 +56,7 @@ The `standalone` feature builds a small program that opens the editor on a virtu
     GRASS_TEST_TONE=1 tools/shot.sh out.png 9     # plays a test signal and saves a screenshot
     tools/drive.sh prefix                          # also moves the mouse with XTest and saves before/after
 
-The build needs X11 and GL development packages (see the CI workflow for the exact list). On a
+The build needs X11, GL, JACK and ALSA development packages (see the CI workflow for the X11 and GL list; the standalone also links JACK and ALSA). On a
 machine where you cannot install packages, extract the `.deb` files into a private folder and point
 `PKG_CONFIG_PATH`, `LIBRARY_PATH` and `RUSTFLAGS` at it.
 

@@ -88,6 +88,27 @@ fn lp1(fs: f64, f: f64) -> Coeffs {
     Coeffs { b0, b1: b0, b2: 0.0, a1: (k - 1.0) / (1.0 + k), a2: 0.0 }
 }
 
+/// Magnitude response in dB of the settings at `f` Hz (what `Eq::set` builds), for the editor curve.
+pub fn response_db(s: &EqSettings, fs: f64, f: f64) -> f64 {
+    if !s.enabled {
+        return 0.0;
+    }
+    let mi = nearest(&MID_HZ, s.mid_hz);
+    let q = MID_Q[mi] * if s.mid_hiq { HI_Q_FACTOR } else { 1.0 };
+    let mut g = Coeffs::low_shelf(fs, LF_HZ[nearest(&LF_HZ, s.lf_hz)], s.lf_db.clamp(-16.0, 16.0)).magnitude_db(fs, f)
+        + Coeffs::peaking(fs, MID_HZ[mi], q, s.mid_db.clamp(-18.0, 18.0)).magnitude_db(fs, f)
+        + Coeffs::high_shelf(fs, HF_HZ[nearest(&HF_HZ, s.hf_hz)], s.hf_db.clamp(-16.0, 16.0)).magnitude_db(fs, f);
+    if s.hpf_hz > 0.0 {
+        let h = HPF_HZ[nearest(&HPF_HZ, s.hpf_hz)];
+        g += Coeffs::highpass(fs, h, 1.0).magnitude_db(fs, f) + hp1(fs, h).magnitude_db(fs, f);
+    }
+    if s.lpf_hz > 0.0 {
+        let l = LPF_HZ[nearest(&LPF_HZ, s.lpf_hz)];
+        g += Coeffs::lowpass(fs, l, 1.0).magnitude_db(fs, f) + lp1(fs, l).magnitude_db(fs, f);
+    }
+    g
+}
+
 pub struct Eq {
     fs: f64,
     last: Option<EqSettings>,

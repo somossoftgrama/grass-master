@@ -84,3 +84,14 @@ fn values_snap_to_the_switch_positions() {
         assert_eq!(gain(&a, f), gain(&b, f));
     }
 }
+
+#[test]
+fn response_db_matches_the_measured_filter() {
+    // the editor curve must show what the audio does
+    let s = EqSettings { enabled: true, lf_db: 9.0, lf_hz: 110.0, mid_db: -7.0, mid_hz: 3200.0, mid_hiq: true, hf_db: 5.0, hf_hz: 12000.0, hpf_hz: 70.0, lpf_hz: 14000.0 };
+    for f in [40.0, 100.0, 500.0, 3200.0, 9000.0, 13000.0] {
+        let shown = grama_dsp::eq::response_db(&s, 48000.0, f);
+        let got = gain(&s, f);
+        assert!((shown - got).abs() < 0.05, "{f} Hz: curve {shown} dB, filter {got} dB");
+    }
+}
