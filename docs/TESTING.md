@@ -150,3 +150,29 @@ The editor window only draws its first frame after the first mouse event in Soun
 
 Listening test (Peacemakers, strong preset, all at -7.7 LUFS): tone stays within 0.7 dB per band of Ozone
 for Console and Tape. Tube adds 2.2 dB at 20 to 40 Hz (known, to be tuned).
+
+## Glue: SSL 4000 G model (build `74cb6dc`)
+
+Model, sources and assumptions: `docs/HARDWARE_REFERENCES.md`. Tests: `dsp/tests/glue_ssl.rs` (10 tests,
+Linux and CI), `tools/bench/glue_suite.py` (audio measurements, results in
+`tools/bench/results/glue_ssl_after.json`, before-adaptation numbers in `baseline_before_adaptation.json`),
+and `tools/pc_tests.py glue` (SoundCraft on Windows against the offline renderer).
+
+| Check | Result |
+|---|---|
+| Local slope at 6 dB of reduction, 2:1 / 4:1 / 10:1 | within 25 % / 20 % / 25 % of nominal (test) |
+| Release to 90 % after a long burst, positions 0.3 / 0.6 / 1.2 s | 292 / 605 / 1267 ms (0.1 s position: 193 ms, see sources) |
+| Attack, time to 63 % of the final reduction, 0.1 to 30 ms positions | 0, 0, 0.5, 1.5, 4, 10.5 ms (feedback makes it faster than the time constant) |
+| Auto release, burst 0.15 s / 1.5 s / 12 s | 99 / 121 / 2037 ms to 90 % |
+| Threshold knob | 20 dB of knob moves the 1 dB reduction level by 20 dB (+-0.8) |
+| 2:1 with the threshold at +20 | 0.18 dB of reduction at -20 dBFS (SSL: present); 4:1 and 10:1: none at -10 dBFS |
+| Distortion of the gain element | -87 / -75 / -63 dB at -30 / -18 / -6 dBFS, second harmonic only |
+| Dominant sidechain | a loud left channel gives both channels the same gain (within 0.2 dB) |
+| SoundCraft on Windows vs offline renderer, -12 dBFS tone | 2:1 1.94 dB, 4:1 4.38 dB, 10:1 5.49 dB reduction, identical on both (0.00 dB) |
+
+Static curve, 1 kHz tone, threshold 0 (onset at -18 dBFS), gain in dB at -31 / -22 / -13 / -1 dBFS:
+2:1 -0.26 / -0.51 / -1.73 / -6.50; 4:1 0.00 / -0.05 / -3.72 / -12.90; 10:1 0.00 / 0.00 / -4.66 / -15.61.
+
+Not covered: no comparison with a physical SSL unit or its published measurements, only with the
+published specifications and documented behaviour. The editor with the switch knobs (drag steps
+through the positions) compiled and passed clap-validator but has not been tried by hand yet.

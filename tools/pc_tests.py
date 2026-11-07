@@ -229,18 +229,40 @@ def t_limiter():
 
 
 def t_glue():
-    p = P(**{**NEUTRAL, "Glue": 1, "Glue_Threshold": lin(-30, -40, 0), "Ceiling": 1.0, "Limiter": 0})
-    rc, o, t = run_script("t_glue", [imp("sine1k"), ins("sine1k", p), bounce("t_glue.wav")])
-    need(rc, o, "glue")
-    a, b, _ = fetch("t_glue.wav")
+    """SSL style glue. The same tone goes through SoundCraft (the installed .clap) and through the offline
+    Rust renderer (tools/bench, same dsp crate); the two must agree. Switch knobs are integer params, which a CLAP host
+    sets with the plain index (floats use 0..1): ratio 0 = 2:1, 1 = 4:1, 2 = 10:1; attack 0..5 = 0.1 .. 30 ms;
+    release 0..3 = 0.1 .. 1.2 s. Threshold 0 dB = -18 dBFS."""
+    sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "bench"))
+    import gmbench
+    x = gmbench.sine(1000.0, -12.0, 4.0)
+
+    def off(**kw):
+        y = gmbench.render(x, en_glue=1, **kw)[:, 0]
+        n = int(0.6 * 48000)
+        return 20 * math.log10(max(gmbench.rms(x[-n:]), 1e-12)) - 20 * math.log10(max(gmbench.rms(y[-n:]), 1e-12))
+
+    base = {**NEUTRAL, "Glue": 1, "Glue_Threshold": 0.5, "Glue_Attack": 2, "Glue_Release": 1, "Ceiling": 1.0, "Limiter": 0}
     (ra, _, _), _ = ref_bounce("sine1k")
-    gr = dbv(rms(tail(ra))) - dbv(rms(tail(a, 0.6)))
-    check("glue: 2:1 above a -30 dB threshold takes ~9 dB off a -12 dB tone", 7.0 <= gr <= 10.5, f"gain reduction {gr:.2f} dB")
-    p2 = P(**{**NEUTRAL, "Glue": 1, "Glue_Threshold": lin(-30, -40, 0), "Glue_Mix": 0.5, "Limiter": 0})
-    rc, o, t = run_script("t_glue_mix", [imp("sine1k"), ins("sine1k", p2), bounce("t_glue_mix.wav")])
-    a2, _, _ = fetch("t_glue_mix.wav")
+    ref = dbv(rms(tail(ra)))
+    cases = [("4:1", dict(Glue_Ratio=1), dict(ratio=4)), ("10:1", dict(Glue_Ratio=2), dict(ratio=10)),
+             ("2:1", dict(Glue_Ratio=0), dict(ratio=2))]
+    for name, pk, ok in cases:
+        n = "t_glue_" + name.replace(":", "_")
+        rc, o, t = run_script(n, [imp("sine1k"), ins("sine1k", P(**{**base, **pk})), bounce(n + ".wav")])
+        need(rc, o, n)
+        a, _, _ = fetch(n + ".wav")
+        gr = ref - dbv(rms(tail(a, 0.6)))
+        want = off(thr=0, att=1, rel=300, **ok)
+        check(f"glue {name}: SoundCraft agrees with the offline renderer on a -12 dBFS tone", abs(gr - want) < 0.3 and gr > 0.5, f"SoundCraft {gr:.2f} dB, offline {want:.2f} dB")
+    n = "t_glue_mix"
+    rc, o, t = run_script(n, [imp("sine1k"), ins("sine1k", P(**{**base, "Glue_Ratio": 1, "Glue_Mix": 0.5})), bounce(n + ".wav")])
+    a2, _, _ = fetch(n + ".wav")
     r2 = dbv(rms(tail(a2, 0.6)))
-    check("glue: 50 % parallel mix sits between dry and fully compressed", dbv(rms(tail(a, 0.6))) < r2 < dbv(rms(tail(ra))), f"dry {dbv(rms(tail(ra))):.1f}, mix50 {r2:.1f}, wet {dbv(rms(tail(a, 0.6))):.1f} dBFS")
+    n = "t_glue_wet"
+    rc, o, t = run_script(n, [imp("sine1k"), ins("sine1k", P(**{**base, "Glue_Ratio": 1})), bounce(n + ".wav")])
+    aw, _, _ = fetch(n + ".wav")
+    check("glue: 50 % parallel mix sits between dry and fully compressed", dbv(rms(tail(aw, 0.6))) < r2 < ref, f"dry {ref:.1f}, mix50 {r2:.1f}, wet {dbv(rms(tail(aw, 0.6))):.1f} dBFS")
 
 
 def t_tape():
@@ -281,7 +303,7 @@ def t_monobass():
 
 
 def t_state():
-    p = P(**{**NEUTRAL, "Input_Trim": lin(-3, -12, 12), "Glue": 1, "Glue_Threshold": lin(-20, -40, 0), "Tape": 1,
+    p = P(**{**NEUTRAL, "Input_Trim": lin(-3, -12, 12), "Glue": 1, "Glue_Threshold": lin(0, -20, 20), "Tape": 1,
              "Tape_Drive": lin(6, 0, 18), "EQ": 1, "HF_Gain": lin(3, -12, 12), "Ceiling": lin(-2, -12, 0)})
     rc, o, _ = run_script("t_state_a", [imp("music"), ins("music", p), bounce("t_state_a.wav")])
     need(rc, o, "state a")
