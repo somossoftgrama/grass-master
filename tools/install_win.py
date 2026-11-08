@@ -31,7 +31,7 @@ def gh(slug, args):
 
 
 def sh(cmd):
-    r = subprocess.run(cmd, capture_output=True, text=True)
+    r = subprocess.run(cmd, capture_output=True, text=True, encoding="cp850", errors="replace")
     return r.returncode, (r.stdout + r.stderr).replace("\r", "")
 
 
