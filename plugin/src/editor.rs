@@ -1,4 +1,4 @@
-//! Grass Master editor, phase 2: vintage look. Hand drawn knobs, LCD readouts, LED ladders and VU
+//! Grass Master editor: one row in signal order, vintage look. Hand drawn knobs, LCD readouts, LED ladders and VU
 //! needles. The editor only reads the lock free meter bridge, so it costs nothing on the audio thread.
 use crate::GrassParams;
 use grama_dsp::SharedMeters;
@@ -11,8 +11,9 @@ use nih_plug_egui::{
 use std::f32::consts::PI;
 use std::sync::Arc;
 
-pub const WIDTH: u32 = 960;
-pub const HEIGHT: u32 = 680;
+/// One row, in signal order: INPUT > EQ > GLUE > TAPE > STEREO > LIMITER > METERS.
+pub const WIDTH: u32 = 1242;
+pub const HEIGHT: u32 = 392;
 
 pub fn default_state() -> Arc<EguiState> {
     EguiState::from_size(WIDTH, HEIGHT)
@@ -34,7 +35,8 @@ const CELL_W: f32 = 66.0;
 const CELL_H: f32 = 96.0;
 const PAD: f32 = 8.0;
 const TITLE_H: f32 = 22.0;
-const GAP: f32 = 8.0;
+const GAP: f32 = 12.0;
+const METER_W: f32 = 196.0;
 
 const A0: f32 = 0.75 * PI;
 const A1: f32 = 2.25 * PI;
@@ -225,7 +227,8 @@ fn button(ui: &egui::Ui, setter: &ParamSetter, cell: Rect, label: &str, p: &Bool
     pt.text(rect.center() + vec2(0.0, 8.0), Align2::CENTER_CENTER, label, FontId::proportional(9.5), DIM);
 }
 
-/// VU style gain reduction dial. Needle starts on the left (0 dB) and swings right.
+/// VU style gain reduction dial. Needle starts on the left (0 dB) and swings right. The pivot sits inside
+/// the face (bottom centre) so the whole needle is visible.
 fn vu(ui: &egui::Ui, rect: Rect, title: &str, value: f32, max: f32, key: &str) {
     let sid = ui.id().with(("vu", key));
     let shown = ui.ctx().data_mut(|d| {
@@ -237,36 +240,36 @@ fn vu(ui: &egui::Ui, rect: Rect, title: &str, value: f32, max: f32, key: &str) {
     });
     let p = ui.painter().with_clip_rect(rect);
     p.rect_filled(rect, 4.0, Color32::from_rgb(232, 214, 160));
-    let h = rect.height();
-    let pivot = Pos2::new(rect.center().x, rect.max.y + 0.25 * h);
-    let len = 1.15 * h;
-    let sweep = 65f32.to_radians();
+    let sweep = 50f32.to_radians();
+    let pivot = Pos2::new(rect.center().x, rect.max.y - 10.0);
+    let len = (rect.height() - 18.0).min(0.5 * rect.width() / sweep.sin() - 6.0);
     let dirv = |v: f32| {
         let a = -sweep + 2.0 * sweep * (v / max);
         vec2(a.sin(), -a.cos())
     };
     let ink = Color32::from_rgb(52, 40, 28);
-    let steps = max as i32;
+    let label_every = if rect.width() > 200.0 { 2 } else { 4 };
     let pts: Vec<Pos2> = (0..=60).map(|i| pivot + dirv(max * i as f32 / 60.0) * (len * 0.9)).collect();
     p.add(Shape::line(pts, Stroke::new(1.2, ink)));
-    for i in 0..=steps {
+    for i in 0..=(max as i32) {
         let v = i as f32;
-        let hot = v >= max * 0.75;
-        let col = if hot { Color32::from_rgb(190, 50, 40) } else { ink };
-        let major = i % 2 == 0;
+        let col = if v >= max * 0.75 { Color32::from_rgb(190, 50, 40) } else { ink };
+        let major = i % label_every == 0;
         let d = dirv(v);
-        let r0 = if major { len * 0.84 } else { len * 0.87 };
+        let r0 = if major { len * 0.82 } else { len * 0.86 };
         p.line_segment([pivot + d * r0, pivot + d * (len * 0.93)], Stroke::new(if major { 1.6 } else { 1.0 }, col));
         if major {
-            p.text(pivot + d * (len * 0.77), Align2::CENTER_CENTER, format!("{i}"), FontId::proportional(10.0), col);
+            p.text(pivot + d * (len * 0.70), Align2::CENTER_CENTER, format!("{i}"), FontId::proportional(9.0), col);
         }
     }
-    p.text(rect.min + vec2(8.0, 10.0), Align2::LEFT_CENTER, title, FontId::proportional(10.0), ink);
-    p.text(rect.max - vec2(8.0, h - 10.0), Align2::RIGHT_CENTER, format!("-{:.1} dB", value.max(0.0)), FontId::monospace(10.0), ink);
-    let tip = pivot + dirv(shown) * (len * 0.98);
-    let base = pivot + dirv(shown) * (len * 0.30);
+    p.text(Pos2::new(rect.min.x + 7.0, rect.max.y - 9.0), Align2::LEFT_CENTER, title, FontId::proportional(9.0), ink);
+    p.text(Pos2::new(rect.max.x - 7.0, rect.max.y - 9.0), Align2::RIGHT_CENTER, format!("-{:.1} dB", value.max(0.0)), FontId::monospace(9.5), ink);
+    let tip = pivot + dirv(shown) * (len * 0.97);
+    let base = pivot + dirv(shown) * (len * 0.10);
     p.line_segment([base + vec2(1.5, 1.5), tip + vec2(1.5, 1.5)], Stroke::new(2.0, Color32::from_black_alpha(60)));
     p.line_segment([base, tip], Stroke::new(1.8, Color32::from_rgb(40, 18, 12)));
+    p.circle_filled(pivot, 5.0, Color32::from_rgb(60, 48, 34));
+    p.circle_filled(pivot + vec2(-1.0, -1.0), 1.6, Color32::from_white_alpha(70));
     p.rect_stroke(rect, 4.0, Stroke::new(2.0, Color32::from_rgb(60, 48, 34)), StrokeKind::Inside);
 }
 
@@ -295,12 +298,30 @@ fn eq_curve(ui: &egui::Ui, rect: Rect, s: &grama_dsp::eq::EqSettings) {
     }
 }
 
-fn lcd(ui: &egui::Ui, rect: Rect, label: &str, text: &str, color: Color32) {
+/// LCD block: a small title and one label / value row per reading.
+fn lcd_rows(ui: &egui::Ui, rect: Rect, title: &str, rows: &[(&str, String, Color32)]) {
     let p = ui.painter();
     p.rect_filled(rect, 3.0, LCD_BG);
     p.rect_stroke(rect, 3.0, Stroke::new(1.0, Color32::from_rgb(60, 62, 48)), StrokeKind::Inside);
-    p.text(rect.min + vec2(6.0, 9.0), Align2::LEFT_CENTER, label, FontId::proportional(9.0), LCD_FG.gamma_multiply(0.55));
-    p.text(rect.max - vec2(6.0, 17.0), Align2::RIGHT_CENTER, text, FontId::monospace(20.0), color);
+    p.text(rect.min + vec2(7.0, 9.0), Align2::LEFT_CENTER, title, FontId::proportional(8.5), LCD_FG.gamma_multiply(0.45));
+    for (i, (label, value, color)) in rows.iter().enumerate() {
+        let y = rect.min.y + 28.0 + i as f32 * 20.0;
+        p.text(Pos2::new(rect.min.x + 7.0, y), Align2::LEFT_CENTER, *label, FontId::proportional(9.5), LCD_FG.gamma_multiply(0.6));
+        p.text(Pos2::new(rect.max.x - 7.0, y), Align2::RIGHT_CENTER, value, FontId::monospace(15.0), *color);
+    }
+}
+
+/// Small arrow in the gap between two panels: the signal goes this way.
+fn flow_arrow(ui: &egui::Ui, from: Rect, to: Rect) {
+    let x0 = from.max.x + 2.0;
+    let x1 = to.min.x - 2.0;
+    let y = from.center().y;
+    let c = DIM.gamma_multiply(0.55);
+    ui.painter().add(Shape::convex_polygon(
+        vec![Pos2::new(x0, y - 6.0), Pos2::new(x1, y), Pos2::new(x0, y + 6.0)],
+        c,
+        Stroke::NONE,
+    ));
 }
 
 /// Segmented LED ladder, -60 .. 0 dB in 40 steps.
@@ -328,25 +349,6 @@ fn ladder(ui: &egui::Ui, rect: Rect, db: f32, hold: Option<f32>) {
             p.rect_stroke(seg.expand(1.0), 1.0, Stroke::new(1.2, Color32::WHITE), StrokeKind::Outside);
         }
     }
-}
-
-fn correlation_bar(ui: &egui::Ui, rect: Rect, c: f32) {
-    let p = ui.painter();
-    p.rect_filled(rect, 3.0, LCD_BG);
-    p.rect_stroke(rect, 3.0, Stroke::new(1.0, Color32::from_rgb(60, 62, 48)), StrokeKind::Inside);
-    let mid = rect.center().x;
-    let x = rect.min.x + rect.width() * ((c + 1.0) / 2.0).clamp(0.0, 1.0);
-    let col = if c < 0.0 {
-        RED
-    } else if c < 0.3 {
-        AMBER
-    } else {
-        GREEN
-    };
-    let fill = Rect::from_min_max(Pos2::new(x.min(mid), rect.min.y + 3.0), Pos2::new(x.max(mid), rect.max.y - 3.0));
-    p.rect_filled(fill, 1.0, col.gamma_multiply(0.7));
-    p.line_segment([Pos2::new(mid, rect.min.y), Pos2::new(mid, rect.max.y)], Stroke::new(1.0, DIM));
-    p.rect_filled(Rect::from_center_size(Pos2::new(x, rect.center().y), vec2(3.0, rect.height() - 2.0)), 1.0, Color32::WHITE);
 }
 
 pub fn create(params: Arc<GrassParams>, meters: Arc<SharedMeters>) -> Option<Box<dyn Editor>> {
@@ -378,23 +380,20 @@ pub fn create(params: Arc<GrassParams>, meters: Arc<SharedMeters>) -> Option<Box
                     DIM,
                 );
 
-                let in_w = CELL_W + 2.0 * PAD;
-                let eq_w = 4.0 * CELL_W + 2.0 * PAD;
-                let h3 = TITLE_H + 4.0 + 3.0 * CELL_H + PAD;
-                let h1 = TITLE_H + 4.0 + CELL_H + PAD;
-                let r_input = Rect::from_min_size(left, vec2(in_w, h3));
-                let r_eq = Rect::from_min_size(left + vec2(in_w + GAP, 0.0), vec2(eq_w, h3));
-                let r_glue = Rect::from_min_size(left + vec2(in_w + eq_w + 2.0 * GAP, 0.0), vec2(eq_w, h3));
-                let y2 = left.y + h3 + GAP;
-                let r_tape = Rect::from_min_size(Pos2::new(left.x, y2), vec2(eq_w, h1));
-                let v_w = 3.0 * CELL_W + 2.0 * PAD;
-                let r_vint = Rect::from_min_size(Pos2::new(left.x + eq_w + GAP, y2), vec2(v_w, h1));
-                let st_w = 2.0 * CELL_W + 2.0 * PAD;
-                let r_stereo = Rect::from_min_size(Pos2::new(left.x + eq_w + v_w + 2.0 * GAP, y2), vec2(st_w, h1));
-                let y3 = y2 + h1 + GAP;
-                let r_lim = Rect::from_min_size(Pos2::new(left.x, y3), vec2(4.0 * CELL_W + 2.0 * PAD, h1));
-                let right_x = left.x + in_w + 2.0 * eq_w + 3.0 * GAP;
-                let r_meters = Rect::from_min_max(Pos2::new(right_x, left.y), Pos2::new(o.x + WIDTH as f32 - 10.0, y3 + h1));
+                // one row in signal order, every panel three knob rows high
+                let col = |n: f32| n * CELL_W + 2.0 * PAD;
+                let h = TITLE_H + 4.0 + 3.0 * CELL_H + PAD;
+                let widths = [col(1.0), col(4.0), col(4.0), col(1.0), col(1.0), col(2.0), METER_W];
+                let mut rects = [Rect::NOTHING; 7];
+                let mut x = left.x;
+                for (i, w) in widths.iter().enumerate() {
+                    rects[i] = Rect::from_min_size(Pos2::new(x, left.y), vec2(*w, h));
+                    x += w + GAP;
+                }
+                let [r_input, r_eq, r_glue, r_tape, r_stereo, r_lim, r_meters] = rects;
+                for w in rects.windows(2) {
+                    flow_arrow(ui, w[0], w[1]);
+                }
 
                 // INPUT
                 panel(ui, r_input, "INPUT");
@@ -404,7 +403,7 @@ pub fn create(params: Arc<GrassParams>, meters: Arc<SharedMeters>) -> Option<Box
 
                 // EQ
                 panel(ui, r_eq, "EQ  NEVE 1084 STYLE");
-                title_toggle(ui, setter, r_eq, 44.0, "ON", &p.eq_on);
+                title_toggle(ui, setter, r_eq, 34.0, "ON", &p.eq_on);
                 let d = !p.eq_on.value();
                 knob(ui, setter, &p.lf_db, "LF GAIN", cell(r_eq, 0, 0), true, d);
                 knob(ui, setter, &p.mid_db, "MID GAIN", cell(r_eq, 1, 0), true, d);
@@ -431,8 +430,8 @@ pub fn create(params: Arc<GrassParams>, meters: Arc<SharedMeters>) -> Option<Box
                 eq_curve(ui, cr, &es);
 
                 // GLUE
-                panel(ui, r_glue, "GLUE COMPRESSOR");
-                title_toggle(ui, setter, r_glue, 44.0, "ON", &p.glue_on);
+                panel(ui, r_glue, "GLUE  SSL G STYLE");
+                title_toggle(ui, setter, r_glue, 34.0, "ON", &p.glue_on);
                 let d = !p.glue_on.value();
                 knob(ui, setter, &p.g_thr, "THRESH", cell(r_glue, 0, 0), false, d);
                 knob(ui, setter, &p.g_ratio, "RATIO", cell(r_glue, 1, 0), false, d);
@@ -442,51 +441,33 @@ pub fn create(params: Arc<GrassParams>, meters: Arc<SharedMeters>) -> Option<Box
                 knob(ui, setter, &p.g_mix, "MIX", cell(r_glue, 1, 1), false, d);
                 knob(ui, setter, &p.g_schp, "SC HPF", cell(r_glue, 2, 1), false, d);
                 button(ui, setter, cell(r_glue, 3, 1), "AUTO REL", &p.g_auto);
-                let vr = Rect::from_min_max(cell(r_glue, 0, 2).min + vec2(0.0, 8.0), cell(r_glue, 3, 2).max - vec2(0.0, 8.0));
-                vu(ui, vr, "GLUE GR", r.glue_gr_db, 12.0, "glue");
+                let vr = Rect::from_min_max(cell(r_glue, 0, 2).min + vec2(0.0, 10.0), cell(r_glue, 3, 2).max - vec2(0.0, 14.0));
+                vu(ui, vr, "GR", r.glue_gr_db, 12.0, "glue");
 
                 // TAPE
                 panel(ui, r_tape, "TAPE");
-                title_toggle(ui, setter, r_tape, 44.0, "ON", &p.tape_on);
+                title_toggle(ui, setter, r_tape, 34.0, "ON", &p.tape_on);
                 let d = !p.tape_on.value();
                 knob(ui, setter, &p.t_drive, "DRIVE", cell(r_tape, 0, 0), false, d);
-                knob(ui, setter, &p.t_speed, "SPEED", cell(r_tape, 1, 0), false, d);
-                knob(ui, setter, &p.t_mix, "MIX", cell(r_tape, 2, 0), false, d);
-
-                // ERA CONSOLE (fixed, no controls)
-                panel(ui, r_vint, "ERA CONSOLE");
-                for (i, line) in ["1970s console path", "transformer + class A", "always on, no controls", "drive it with TRIM"].iter().enumerate() {
-                    ui.painter().text(
-                        Pos2::new(r_vint.center().x, r_vint.min.y + TITLE_H + 30.0 + i as f32 * 16.0),
-                        Align2::CENTER_CENTER,
-                        *line,
-                        FontId::proportional(10.0),
-                        if i == 3 { CREAM } else { DIM },
-                    );
-                }
+                knob(ui, setter, &p.t_speed, "SPEED", cell(r_tape, 0, 1), false, d);
+                knob(ui, setter, &p.t_mix, "MIX", cell(r_tape, 0, 2), false, d);
 
                 // STEREO
                 panel(ui, r_stereo, "STEREO");
-                title_toggle(ui, setter, r_stereo, 80.0, "MONO BASS", &p.bm_on);
                 knob(ui, setter, &p.width, "WIDTH", cell(r_stereo, 0, 0), true, false);
-                knob(ui, setter, &p.bm_hz, "MONO BELOW", cell(r_stereo, 1, 0), false, !p.bm_on.value());
+                knob(ui, setter, &p.bm_hz, "MONO BELOW", cell(r_stereo, 0, 1), false, !p.bm_on.value());
+                button(ui, setter, cell(r_stereo, 0, 2), "MONO BASS", &p.bm_on);
 
                 // LIMITER
                 panel(ui, r_lim, "LIMITER");
-                title_toggle(ui, setter, r_lim, 44.0, "ON", &p.lim_on);
+                title_toggle(ui, setter, r_lim, 34.0, "ON", &p.lim_on);
                 let d = !p.lim_on.value();
                 knob(ui, setter, &p.l_thr, "THRESHOLD", cell(r_lim, 0, 0), false, d);
                 knob(ui, setter, &p.l_ceil, "CEILING", cell(r_lim, 1, 0), false, d);
-                knob(ui, setter, &p.l_rel, "RELEASE", cell(r_lim, 2, 0), false, d || p.l_arc.value());
-                button(ui, setter, cell(r_lim, 3, 0), "ARC", &p.l_arc);
-
-                ui.painter().text(
-                    Pos2::new(r_lim.max.x + 18.0, r_lim.center().y),
-                    Align2::LEFT_CENTER,
-                    "TRIM > ERA CONSOLE > EQ > GLUE > TAPE > STEREO > LIMITER",
-                    FontId::proportional(10.0),
-                    DIM.gamma_multiply(0.7),
-                );
+                knob(ui, setter, &p.l_rel, "RELEASE", cell(r_lim, 0, 1), false, d || p.l_arc.value());
+                button(ui, setter, cell(r_lim, 1, 1), "ARC", &p.l_arc);
+                let lr = Rect::from_min_max(cell(r_lim, 0, 2).min + vec2(0.0, 10.0), cell(r_lim, 1, 2).max - vec2(0.0, 14.0));
+                vu(ui, lr, "GR", r.limiter_gr_db, 12.0, "lim");
 
                 // METERS
                 panel(ui, r_meters, "METERS");
@@ -499,29 +480,30 @@ pub fn create(params: Arc<GrassParams>, meters: Arc<SharedMeters>) -> Option<Box
                     ("TP", r.true_peak_db, Some(r.true_peak_hold_db), db_text(r.true_peak_hold_db)),
                 ];
                 for (name, db, hold, txt) in rows {
-                    ui.painter().text(Pos2::new(x, y + 8.0), Align2::LEFT_CENTER, name, FontId::monospace(10.5), DIM);
-                    ladder(ui, Rect::from_min_size(Pos2::new(x + 22.0, y), vec2(w - 22.0 - 46.0, 16.0)), db, hold);
-                    ui.painter().text(Pos2::new(x + w, y + 8.0), Align2::RIGHT_CENTER, txt, FontId::monospace(10.5), CREAM);
-                    y += 21.0;
+                    ui.painter().text(Pos2::new(x, y + 7.0), Align2::LEFT_CENTER, name, FontId::monospace(10.0), DIM);
+                    ladder(ui, Rect::from_min_size(Pos2::new(x + 20.0, y), vec2(w - 20.0 - 40.0, 14.0)), db, hold);
+                    ui.painter().text(Pos2::new(x + w, y + 7.0), Align2::RIGHT_CENTER, txt, FontId::monospace(10.0), CREAM);
+                    y += 19.0;
                 }
                 y += 6.0;
-                let bw = (w - 12.0) / 3.0;
-                for (i, (lab, v)) in [("INTEGRATED", r.lufs_i), ("SHORT", r.lufs_s), ("MOMENTARY", r.lufs_m)].into_iter().enumerate() {
-                    lcd(ui, Rect::from_min_size(Pos2::new(x + i as f32 * (bw + 6.0), y), vec2(bw, 46.0)), lab, &db_text(v), LCD_FG);
-                }
-                y += 52.0;
-                let hw = (w - 6.0) / 2.0;
+                lcd_rows(
+                    ui,
+                    Rect::from_min_size(Pos2::new(x, y), vec2(w, 82.0)),
+                    "LOUDNESS  LUFS",
+                    &[
+                        ("INTEGRATED", db_text(r.lufs_i), LCD_FG),
+                        ("SHORT TERM", db_text(r.lufs_s), LCD_FG),
+                        ("MOMENTARY", db_text(r.lufs_m), LCD_FG),
+                    ],
+                );
+                y += 88.0;
                 let tp_color = if r.true_peak_hold_db > p.l_ceil.value() + 0.05 { RED } else { LCD_FG };
-                lcd(ui, Rect::from_min_size(Pos2::new(x, y), vec2(hw, 46.0)), "TRUE PEAK dBTP", &db_text(r.true_peak_hold_db), tp_color);
-                lcd(ui, Rect::from_min_size(Pos2::new(x + hw + 6.0, y), vec2(hw, 46.0)), "RMS dB", &db_text(r.rms_db), LCD_FG.gamma_multiply(0.8));
-                y += 56.0;
-                ui.painter().text(Pos2::new(x, y + 7.0), Align2::LEFT_CENTER, "CORRELATION", FontId::proportional(9.5), DIM);
-                ui.painter().text(Pos2::new(x + w, y + 7.0), Align2::RIGHT_CENTER, format!("{:+.2}", r.correlation), FontId::monospace(10.5), CREAM);
-                y += 16.0;
-                correlation_bar(ui, Rect::from_min_size(Pos2::new(x, y), vec2(w, 14.0)), r.correlation);
-                y += 24.0;
-                let vu_h = (r_meters.max.y - 40.0 - y).max(90.0);
-                vu(ui, Rect::from_min_size(Pos2::new(x, y), vec2(w, vu_h)), "LIMITER GR", r.limiter_gr_db, 12.0, "lim");
+                lcd_rows(
+                    ui,
+                    Rect::from_min_size(Pos2::new(x, y), vec2(w, 62.0)),
+                    "PEAK AND LEVEL",
+                    &[("TRUE PEAK dBTP", db_text(r.true_peak_hold_db), tp_color), ("RMS dB", db_text(r.rms_db), LCD_FG.gamma_multiply(0.8))],
+                );
 
                 let rb = Rect::from_min_size(Pos2::new(x, r_meters.max.y - 32.0), vec2(w, 22.0));
                 let resp = ui.interact(rb, ui.id().with("reset"), Sense::click());

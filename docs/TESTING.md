@@ -12,6 +12,9 @@ November, sections marked historical). Where the two disagree, the current part 
   vault runbook.
 - Bounce tests in SoundCraft on Windows (`tools/pc_tests.py`): 27 of 27 checks, listed below. Each one
   compares the installed `.clap` with the offline renderer of the same DSP (`dsp/examples/render.rs`).
+- Editor layout (8 November 2026): one row in signal order, 1242x392. Checked on a screenshot of the
+  standalone build (no clipped or overlapping text, both VU needles visible from the pivot). The saved
+  window size uses a new state key (`editor-state-v2`), so old sessions open at the new size.
 - Not tested by a machine: listening against a real console, tape machine or L2 (no audio of those units
   was available), mouse use of the new EQ panel, the switch knobs and the ARC button, high DPI, Shift for
   fine adjustment.

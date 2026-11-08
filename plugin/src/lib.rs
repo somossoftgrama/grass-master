@@ -69,7 +69,7 @@ fn pct_param(name: &str, default: f32, max: f32) -> FloatParam {
 
 #[derive(Params)]
 pub struct GrassParams {
-    #[persist = "editor-state"]
+    #[persist = "editor-state-v2"]
     pub editor_state: Arc<nih_plug_egui::EguiState>,
 
     // input

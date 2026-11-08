@@ -55,11 +55,13 @@ Copy `grass-master.clap` to `%COMMONPROGRAMFILES%\CLAP` (all users) or
 
 ## Status
 
-Beta. The editor (egui, 960x680) has a vintage look: hand drawn knobs (drag, Shift for fine, wheel,
-double click to reset; switch knobs step one position per 24 px of drag), LED toggles per module, an EQ
-response curve, VU needles for glue and limiter gain reduction, LCD readouts for LUFS (integrated, short
-term, momentary), true peak and RMS, LED ladders and a correlation bar. The standalone build
-(`--features standalone`) is for local screenshots only and is never part of the release.
+Beta. The editor (egui, 1242x392) is one row in signal order, with small arrows between the stages:
+INPUT, EQ, GLUE, TAPE, STEREO, LIMITER, METERS. Hand drawn knobs (drag, Shift for fine, wheel, double
+click to reset; switch knobs step one position per 24 px of drag), LED toggles per module, an EQ response
+curve, VU needles for glue and limiter gain reduction inside their own panels, LED ladders for peak and
+true peak, and LCD readouts for LUFS (integrated, short term, momentary), true peak and RMS. The Era
+Console has no panel: it has no controls and is always on. The standalone build (`--features standalone`)
+is for local screenshots only and is never part of the release.
 
 ## Documentation
 
